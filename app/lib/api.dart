@@ -132,6 +132,9 @@ class ChukApi {
       // The stage only punctuates. More reasoning made gpt-oss rewrite
       // the speaker's sentences.
       if (model.startsWith('openai/gpt-oss')) 'reasoning_effort': 'low',
+      // Groq: lowest latency for this model (api_server docs/plauder.md).
+      // Without it the server picks the cheapest provider.
+      if (model == 'openai/gpt-oss-120b') 'provider': 'groq',
     };
     final res = await _http.post(
       Uri.parse('$apiBase/v1/chat/completions'),
