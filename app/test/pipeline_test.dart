@@ -131,6 +131,20 @@ void main() {
     expect(r.text, 'roh');
   });
 
+  test('waitDoneOrBlocked gives up at once when already blocked', () async {
+    api.online = false;
+    api.failure = ApiFailure.auth;
+    await pipe.enqueue(await clip(), 1000);
+    await settle(); // queue is now blocked
+    final id = await pipe.enqueue(await clip(), 1000);
+    pipe.kick(resetBackoff: true);
+    final sw = Stopwatch()..start();
+    final r = await pipe.waitDoneOrBlocked(id);
+    expect(r, isNull);
+    expect(sw.elapsed, lessThan(const Duration(seconds: 5)));
+    expect((await LocalDb.instance.get(id))!.status, RecStatus.queued);
+  });
+
   test('waitDone returns null after the live window', () async {
     api.online = false;
     api.failure = ApiFailure.retry;

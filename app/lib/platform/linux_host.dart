@@ -6,7 +6,6 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
 import '../api.dart';
-import '../db.dart';
 import '../pipeline.dart';
 import '../recorder.dart';
 
@@ -111,7 +110,7 @@ class LinuxHost {
         return;
       }
       status.value = OverlayStatus.busy;
-      final r = await _waitOrBlocked(id);
+      final r = await Pipeline.instance.waitDoneOrBlocked(id);
       d.done();
       final blocked = Pipeline.instance.blocked.value;
       if (r == null && blocked != null) {
@@ -133,22 +132,6 @@ class LinuxHost {
       d.done();
       _fail(e);
     }
-  }
-
-  /// Done, or null as soon as the queue is blocked (login, credits): no
-  /// point waiting 45 s for something that cannot happen.
-  static Future<Recording?> _waitOrBlocked(int id) {
-    final c = Completer<Recording?>();
-    final pipe = Pipeline.instance;
-    void onBlocked() {
-      if (pipe.blocked.value != null && !c.isCompleted) c.complete(null);
-    }
-
-    pipe.blocked.addListener(onBlocked);
-    pipe.waitDone(id).then((r) {
-      if (!c.isCompleted) c.complete(r);
-    });
-    return c.future.whenComplete(() => pipe.blocked.removeListener(onBlocked));
   }
 
   static bool get _wayland =>

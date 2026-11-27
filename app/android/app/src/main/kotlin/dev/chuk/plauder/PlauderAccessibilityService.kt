@@ -14,6 +14,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.WindowManager
@@ -36,6 +37,10 @@ import kotlin.math.abs
  * Flutter engine started here (entry point `serviceMain`).
  */
 class PlauderAccessibilityService : AccessibilityService() {
+    companion object {
+        private const val TAG = "Plauder"
+    }
+
     private val main = Handler(Looper.getMainLooper())
     private var engine: FlutterEngine? = null
     private var channel: MethodChannel? = null
@@ -49,6 +54,7 @@ class PlauderAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        Log.i(TAG, "service connected")
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         startEngine()
         watchNetwork()
@@ -83,6 +89,7 @@ class PlauderAccessibilityService : AccessibilityService() {
         if (bubble?.state == BubbleView.State.RECORDING || bubble?.state == BubbleView.State.BUSY) return
         val focus = findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         if (focus != null && focus.isEditable && !focus.isPassword) {
+            Log.d(TAG, "editable focus in ${event.packageName}")
             target = focus
             main.removeCallbacks(hideLater)
             showBubble(focus)
@@ -142,7 +149,7 @@ class PlauderAccessibilityService : AccessibilityService() {
         runCatching { wm?.addView(v, p) }.onSuccess {
             bubble = v
             params = p
-        }
+        }.onFailure { Log.w(TAG, "bubble failed", it) }
     }
 
     private fun hideBubble() {
@@ -211,22 +218,15 @@ class PlauderAccessibilityService : AccessibilityService() {
                 v.state = BubbleView.State.BUSY
                 ch.invokeMethod("stop", null, object : MethodChannel.Result {
                     override fun success(result: Any?) {
+                        // Mic is closed: end the microphone service now, not
+                        // after the transcript.
                         MicService.stop(this@PlauderAccessibilityService)
-                        val map = result as? Map<*, *>
-                        val text = map?.get("text") as? String
-                        when {
-                            map == null -> v.state = BubbleView.State.IDLE
-                            text != null -> {
-                                if (text.isNotBlank()) insert(text)
-                                v.state = BubbleView.State.IDLE
-                            }
-                            else -> {
-                                // Saved locally, the queue sends it when the
-                                // network is back. Never lost.
-                                v.state = BubbleView.State.SAVED
-                                toast("Gespeichert. Wird gesendet, sobald Netz da ist.")
-                            }
+                        val id = (result as? Number)?.toInt()
+                        if (id == null) {
+                            v.state = BubbleView.State.IDLE
+                            return
                         }
+                        awaitResult(ch, v, id)
                     }
                     override fun error(code: String, msg: String?, d: Any?) {
                         MicService.stop(this@PlauderAccessibilityService)
@@ -234,12 +234,49 @@ class PlauderAccessibilityService : AccessibilityService() {
                         toast(msg ?: "Fehler")
                     }
                     override fun notImplemented() {
+                        MicService.stop(this@PlauderAccessibilityService)
                         v.state = BubbleView.State.IDLE
                     }
                 })
             }
             BubbleView.State.BUSY -> {}
         }
+    }
+
+    private fun awaitResult(ch: MethodChannel, v: BubbleView, id: Int) {
+        ch.invokeMethod("result", id, object : MethodChannel.Result {
+            override fun success(result: Any?) {
+                val map = result as? Map<*, *>
+                val text = map?.get("text") as? String
+                when {
+                    text != null -> {
+                        if (text.isNotBlank()) insert(text)
+                        v.state = BubbleView.State.IDLE
+                    }
+                    map?.get("blocked") == "auth" -> {
+                        v.state = BubbleView.State.SAVED
+                        toast("Gespeichert. Bitte in Plauder anmelden.")
+                    }
+                    map?.get("blocked") == "payment" -> {
+                        v.state = BubbleView.State.SAVED
+                        toast("Gespeichert. Kein Guthaben auf dem chuk.chat-Konto.")
+                    }
+                    else -> {
+                        // Saved locally, the queue sends it when the network
+                        // is back. Never lost.
+                        v.state = BubbleView.State.SAVED
+                        toast("Gespeichert. Wird gesendet, sobald Netz da ist.")
+                    }
+                }
+            }
+            override fun error(code: String, msg: String?, d: Any?) {
+                v.state = BubbleView.State.IDLE
+                toast(msg ?: "Fehler")
+            }
+            override fun notImplemented() {
+                v.state = BubbleView.State.IDLE
+            }
+        })
     }
 
     private fun toast(m: String) = main.post { Toast.makeText(this, m, Toast.LENGTH_SHORT).show() }

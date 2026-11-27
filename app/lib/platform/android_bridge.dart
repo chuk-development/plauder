@@ -34,12 +34,17 @@ class AndroidBridge {
           await d.start();
           return true;
         case 'stop':
-          final id = await d.stop();
-          if (id == null) return null;
-          final r = await Pipeline.instance.waitDone(id);
+          // Returns as soon as the mic is closed, so Kotlin can end the
+          // microphone service. The text comes with 'result'.
+          return await d.stop();
+        case 'result':
+          final id = call.arguments as int;
+          final pipe = Pipeline.instance;
+          final r = await pipe.waitDoneOrBlocked(id);
           d.done();
-          if (r == null) return {'id': id, 'queued': true};
-          return {'id': id, 'text': r.text};
+          if (r != null) return {'id': id, 'text': r.text};
+          final b = pipe.blocked.value;
+          return {'id': id, 'queued': true, if (b != null) 'blocked': b.name};
         case 'cancel':
           await d.cancel();
           return true;

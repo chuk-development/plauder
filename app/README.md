@@ -69,3 +69,14 @@ keine gebündelte SQLite, Fonts auf Latin gekürzt.
 
 `app/defines.json` (gitignored): `{"SUPABASE_URL": "...", "SUPABASE_ANON_KEY": "..."}`
 (dasselbe Projekt wie chuk.chat). Optional `API_BASE_URL` (Standard `https://api.chuk.chat`).
+
+## Testen im Emulator (Falle)
+
+agent-device (T3-Device-Panel) hält für `snapshot`/`--settle` eine UiAutomation-Sitzung.
+Solange die läuft, bindet Android **keinen** anderen Accessibility-Dienst
+(`dumpsys accessibility` zeigt `Bound services:{}`), die Blase erscheint also nicht.
+Vor dem Test: `adb shell am force-stop com.callstack.agentdevice.snapshothelper`,
+danach nur `agent-device press X Y` ohne `--settle` und `device_screenshot`.
+Geprüft 2026-11-27 (Android 16): Blase am Suchfeld, Aufnahme (FLAC), Mikro-Dienst
+erlaubt (`UID_VISIBLE`), endet direkt nach dem Stopp, Zeile bleibt in der Queue.
+Noch nicht geprüft: Einfügen des Textes (braucht Login).

@@ -88,6 +88,23 @@ class Pipeline {
     return r;
   }
 
+  /// Like [waitDone], but returns null as soon as a try of this row ends
+  /// with the queue blocked (no login, no credits): no point waiting for
+  /// what cannot happen. The row stays queued.
+  Future<Recording?> waitDoneOrBlocked(int id) {
+    final c = Completer<Recording?>();
+    final sub = changes.where((x) => x == id).listen((_) async {
+      final r = await db.get(id);
+      if (r != null && r.pending && r.attempts > 0 && blocked.value != null) {
+        if (!c.isCompleted) c.complete(null);
+      }
+    });
+    waitDone(id).then((r) {
+      if (!c.isCompleted) c.complete(r);
+    });
+    return c.future.whenComplete(sub.cancel);
+  }
+
   Future<void> retry(int id) async {
     await db.retryNow(id);
     blocked.value = null;
