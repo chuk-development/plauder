@@ -1,12 +1,10 @@
 # Warum Plauder
 
-Stand: 2026-11-27. Aus einem Diktat aufgeschrieben. Stellen mit `[?]` waren im
-Diktat nicht klar und müssen noch bestätigt werden.
+Stand: 2026-11-27. Aus einem Diktat aufgeschrieben.
 
 ## Was passiert ist
 
-- Ich nutze für Diktate eine fertige App, eine Alternative zu Wispr Flow
-  (Name: `[?]`).
+- Ich nutze für Diktate Sprecho, eine Alternative zu Wispr Flow.
 - Auf Android ist sie unbrauchbar. Bei schlechter Verbindung bricht sie im
   Netzwerk ab. Das Transkript kommt nicht an. Sie loggt mich dabei sogar aus.
 - Das Diktat ist dann weg. Wer zehn Minuten spricht und alles verliert, macht
@@ -29,5 +27,7 @@ Diktat nicht klar und müssen noch bestätigt werden.
 4. **Klein.** Die App macht nur drei Dinge: aufnehmen, eine API-Anfrage
    senden, lokal speichern. Darum Flutter statt Tauri/WebView: eine App für
    Android und Linux, Impeller als Rendering-Engine, kleines Paket.
-5. **Gutes Design.** Die Oberfläche orientiert sich an Wispr Flow und an
-   `[?]` (der Alternative von oben).
+5. **Gutes Design.** Android funktioniert wie Wispr Flow (Blase am Textfeld,
+   Text direkt ins Feld). Unter Linux eine kleine Pille wie bei Sprecho, aber das
+   Fenster ist genau so groß wie die Pille (Sprecho nimmt 400x200 für eine
+   viel kleinere Leiste).

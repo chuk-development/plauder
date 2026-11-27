@@ -1,0 +1,236 @@
+#include "my_application.h"
+
+#include <flutter_linux/flutter_linux.h>
+
+#include <string.h>
+
+#ifdef HAVE_LAYER_SHELL
+#include <gtk-layer-shell.h>
+#endif
+
+#include "flutter/generated_plugin_registrant.h"
+
+// Overlay pill: the window is exactly this big, nothing around it. Keep in
+// sync with kOverlayWidth/kOverlayHeight in lib/ui/overlay.dart.
+static const int kOverlayWidth = 208;
+static const int kOverlayHeight = 44;
+static const int kOverlayBottomMargin = 56;
+
+struct _MyApplication {
+  GtkApplication parent_instance;
+  char** dart_entrypoint_arguments;
+  GtkWindow* window;
+  gboolean overlay;
+  FlMethodChannel* window_channel;
+};
+
+G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
+
+// Called when first Flutter frame received.
+static void first_frame_cb(MyApplication* self, FlView* view) {
+  // The overlay stays hidden until Dart asks for it (recording starts).
+  if (!self->overlay) gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
+}
+
+// No layer shell (X11, or a compositor without it): place the pill at the
+// bottom centre of the monitor under the pointer.
+static void place_overlay(MyApplication* self) {
+#ifdef HAVE_LAYER_SHELL
+  if (gtk_layer_is_supported()) return;
+#endif
+  GdkDisplay* display = gdk_display_get_default();
+  GdkSeat* seat = gdk_display_get_default_seat(display);
+  int px = 0, py = 0;
+  gdk_device_get_position(gdk_seat_get_pointer(seat), nullptr, &px, &py);
+  GdkMonitor* mon = gdk_display_get_monitor_at_point(display, px, py);
+  GdkRectangle area;
+  gdk_monitor_get_workarea(mon, &area);
+  gtk_window_move(self->window, area.x + (area.width - kOverlayWidth) / 2,
+                  area.y + area.height - kOverlayHeight - kOverlayBottomMargin);
+}
+
+static void window_method_cb(FlMethodChannel* channel, FlMethodCall* call,
+                             gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  const gchar* method = fl_method_call_get_name(call);
+  if (strcmp(method, "show") == 0) {
+    place_overlay(self);
+    gtk_widget_show(GTK_WIDGET(self->window));
+  } else if (strcmp(method, "hide") == 0) {
+    gtk_widget_hide(GTK_WIDGET(self->window));
+  } else {
+    fl_method_call_respond_not_implemented(call, nullptr);
+    return;
+  }
+  fl_method_call_respond_success(call, nullptr, nullptr);
+}
+
+static gboolean has_arg(char** args, const char* want) {
+  for (char** a = args; a != nullptr && *a != nullptr; a++) {
+    if (strcmp(*a, want) == 0) return TRUE;
+  }
+  return FALSE;
+}
+
+// The overlay must never take focus: the text goes into the window that has
+// it. On Wayland a layer-shell surface with no keyboard interactivity; on X11
+// a notification-type window that refuses focus.
+static void setup_overlay(GtkWindow* window) {
+  gtk_window_set_decorated(window, FALSE);
+  gtk_window_set_resizable(window, FALSE);
+  gtk_window_set_accept_focus(window, FALSE);
+  gtk_window_set_focus_on_map(window, FALSE);
+  gtk_window_set_skip_taskbar_hint(window, TRUE);
+  gtk_window_set_skip_pager_hint(window, TRUE);
+  gtk_window_set_keep_above(window, TRUE);
+  gtk_window_set_type_hint(window, GDK_WINDOW_TYPE_HINT_NOTIFICATION);
+  gtk_widget_set_size_request(GTK_WIDGET(window), kOverlayWidth, kOverlayHeight);
+  gtk_window_set_default_size(window, kOverlayWidth, kOverlayHeight);
+
+  // Transparent corners around the rounded pill.
+  GdkScreen* screen = gtk_widget_get_screen(GTK_WIDGET(window));
+  GdkVisual* visual = gdk_screen_get_rgba_visual(screen);
+  if (visual != nullptr) gtk_widget_set_visual(GTK_WIDGET(window), visual);
+  gtk_widget_set_app_paintable(GTK_WIDGET(window), TRUE);
+
+#ifdef HAVE_LAYER_SHELL
+  if (gtk_layer_is_supported()) {
+    gtk_layer_init_for_window(window);
+    gtk_layer_set_namespace(window, "plauder");
+    gtk_layer_set_layer(window, GTK_LAYER_SHELL_LAYER_OVERLAY);
+    gtk_layer_set_anchor(window, GTK_LAYER_SHELL_EDGE_BOTTOM, TRUE);
+    gtk_layer_set_margin(window, GTK_LAYER_SHELL_EDGE_BOTTOM, kOverlayBottomMargin);
+    gtk_layer_set_keyboard_mode(window, GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
+    gtk_layer_set_exclusive_zone(window, -1);
+  }
+#endif
+}
+
+// Implements GApplication::activate.
+static void my_application_activate(GApplication* application) {
+  MyApplication* self = MY_APPLICATION(application);
+
+  GtkWindow* window =
+      GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
+  self->window = window;
+  // `plauder` alone = the background service with the overlay pill.
+  // `plauder ui` = history and settings in a normal window.
+  self->overlay = !has_arg(self->dart_entrypoint_arguments, "ui");
+  if (self->overlay) {
+    setup_overlay(window);
+  } else {
+    gtk_window_set_default_size(window, 520, 760);
+  }
+
+  // If you want to use a header bar, uncomment the following lines.
+  // Header bars are commonly used in GNOME based desktop environments and
+  // allow additional widgets to be added to the title bar.
+  // See https://docs.gtk.org/gtk3/class.HeaderBar.html
+  // GtkHeaderBar* header_bar = GTK_HEADER_BAR(gtk_header_bar_new());
+  // gtk_widget_show(GTK_WIDGET(header_bar));
+  // gtk_header_bar_set_show_close_button(header_bar, TRUE);
+  // gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
+
+  gtk_window_set_title(window, "Plauder");
+
+  g_autoptr(FlDartProject) project = fl_dart_project_new();
+  fl_dart_project_set_dart_entrypoint_arguments(
+      project, self->dart_entrypoint_arguments);
+
+  FlView* view = fl_view_new(project);
+  GdkRGBA background_color;
+  // Background defaults to black, override it here if necessary, e.g. #00000000
+  // for transparent.
+  gdk_rgba_parse(&background_color, self->overlay ? "#00000000" : "#151412");
+  fl_view_set_background_color(view, &background_color);
+  gtk_widget_show(GTK_WIDGET(view));
+  gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));
+
+  // Show the window when Flutter renders.
+  // Requires the view to be realized so we can start rendering.
+  g_signal_connect_swapped(view, "first-frame", G_CALLBACK(first_frame_cb),
+                           self);
+  gtk_widget_realize(GTK_WIDGET(view));
+
+  fl_register_plugins(FL_PLUGIN_REGISTRY(view));
+
+  g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  FlEngine* engine = fl_view_get_engine(view);
+  self->window_channel = fl_method_channel_new(
+      fl_engine_get_binary_messenger(engine), "plauder/window",
+      FL_METHOD_CODEC(codec));
+  fl_method_channel_set_method_call_handler(self->window_channel,
+                                            window_method_cb, self, nullptr);
+
+  if (!self->overlay) gtk_widget_grab_focus(GTK_WIDGET(view));
+}
+
+// Implements GApplication::local_command_line.
+static gboolean my_application_local_command_line(GApplication* application,
+                                                  gchar*** arguments,
+                                                  int* exit_status) {
+  MyApplication* self = MY_APPLICATION(application);
+  // Strip out the first argument as it is the binary name.
+  self->dart_entrypoint_arguments = g_strdupv(*arguments + 1);
+
+  g_autoptr(GError) error = nullptr;
+  if (!g_application_register(application, nullptr, &error)) {
+    g_warning("Failed to register: %s", error->message);
+    *exit_status = 1;
+    return TRUE;
+  }
+
+  g_application_activate(application);
+  *exit_status = 0;
+
+  return TRUE;
+}
+
+// Implements GApplication::startup.
+static void my_application_startup(GApplication* application) {
+  // MyApplication* self = MY_APPLICATION(object);
+
+  // Perform any actions required at application startup.
+
+  G_APPLICATION_CLASS(my_application_parent_class)->startup(application);
+}
+
+// Implements GApplication::shutdown.
+static void my_application_shutdown(GApplication* application) {
+  // MyApplication* self = MY_APPLICATION(object);
+
+  // Perform any actions required at application shutdown.
+
+  G_APPLICATION_CLASS(my_application_parent_class)->shutdown(application);
+}
+
+// Implements GObject::dispose.
+static void my_application_dispose(GObject* object) {
+  MyApplication* self = MY_APPLICATION(object);
+  g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
+  g_clear_object(&self->window_channel);
+  G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
+}
+
+static void my_application_class_init(MyApplicationClass* klass) {
+  G_APPLICATION_CLASS(klass)->activate = my_application_activate;
+  G_APPLICATION_CLASS(klass)->local_command_line =
+      my_application_local_command_line;
+  G_APPLICATION_CLASS(klass)->startup = my_application_startup;
+  G_APPLICATION_CLASS(klass)->shutdown = my_application_shutdown;
+  G_OBJECT_CLASS(klass)->dispose = my_application_dispose;
+}
+
+static void my_application_init(MyApplication* self) {}
+
+MyApplication* my_application_new() {
+  // Set the program name to the application ID, which helps various systems
+  // like GTK and desktop environments map this running application to its
+  // corresponding .desktop file. This ensures better integration by allowing
+  // the application to be recognized beyond its binary name.
+  g_set_prgname(APPLICATION_ID);
+
+  return MY_APPLICATION(g_object_new(my_application_get_type(),
+                                     "application-id", APPLICATION_ID, "flags",
+                                     G_APPLICATION_NON_UNIQUE, nullptr));
+}

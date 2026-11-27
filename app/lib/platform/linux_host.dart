@@ -1,0 +1,245 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
+
+import '../api.dart';
+import '../db.dart';
+import '../pipeline.dart';
+import '../recorder.dart';
+
+/// Linux side: a Unix socket for the global keybind, and paste into the
+/// focused window.
+///
+/// The window manager binds a key to `plauder toggle`. That second process
+/// only writes "toggle" to the socket of the running app and exits.
+enum OverlayStatus { hidden, recording, busy, saved, error }
+
+class LinuxHost {
+  /// What the overlay pill shows.
+  static final ValueNotifier<OverlayStatus> status = ValueNotifier(
+    OverlayStatus.hidden,
+  );
+  static String? lastError;
+
+  static void _fail(Object e) {
+    lastError = '$e'.replaceFirst('Bad state: ', '');
+    status.value = OverlayStatus.error;
+  }
+
+  static Future<void> startRecording() async {
+    try {
+      await Dictation.instance.start();
+      status.value = OverlayStatus.recording;
+    } catch (e) {
+      _fail(e);
+    }
+  }
+
+  static String socketPath() {
+    final run = Platform.environment['XDG_RUNTIME_DIR'] ?? '/tmp';
+    return p.join(run, 'plauder.sock');
+  }
+
+  /// Sends [cmd] to a running instance. Returns false when none runs.
+  static Future<bool> send(String cmd) async {
+    try {
+      final s = await Socket.connect(
+        InternetAddress(socketPath(), type: InternetAddressType.unix),
+        0,
+        timeout: const Duration(milliseconds: 500),
+      );
+      s.write('$cmd\n');
+      await s.flush();
+      await s.close();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  ServerSocket? _server;
+
+  Future<void> listen() async {
+    final path = socketPath();
+    final f = File(path);
+    if (await f.exists()) {
+      // A stale socket from a crash, or another instance.
+      if (await send('ping')) return;
+      await f.delete();
+    }
+    _server = await ServerSocket.bind(
+      InternetAddress(path, type: InternetAddressType.unix),
+      0,
+    );
+    _server!.listen((client) {
+      client
+          .cast<List<int>>()
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .listen((line) => _handle(line.trim()));
+    });
+  }
+
+  Future<void> _handle(String cmd) async {
+    final d = Dictation.instance;
+    switch (cmd) {
+      case 'toggle':
+        if (d.state == DictationState.recording) {
+          await stopAndPaste();
+        } else if (d.state == DictationState.idle) {
+          await startRecording();
+        }
+      case 'start':
+        if (d.state == DictationState.idle) await startRecording();
+      case 'stop':
+        await stopAndPaste();
+      case 'cancel':
+        await d.cancel();
+        status.value = OverlayStatus.hidden;
+    }
+  }
+
+  static Future<void> stopAndPaste() async {
+    final d = Dictation.instance;
+    try {
+      final id = await d.stop();
+      if (id == null) {
+        status.value = OverlayStatus.hidden;
+        return;
+      }
+      status.value = OverlayStatus.busy;
+      final r = await _waitOrBlocked(id);
+      d.done();
+      final blocked = Pipeline.instance.blocked.value;
+      if (r == null && blocked != null) {
+        _fail(
+          blocked == ApiFailure.payment
+              ? 'Kein Guthaben, Diktat gespeichert'
+              : 'Bitte anmelden: plauder ui',
+        );
+        return;
+      }
+      if (r == null) {
+        // Too slow or offline: it is safe in the queue, never pasted late.
+        status.value = OverlayStatus.saved;
+        return;
+      }
+      status.value = OverlayStatus.hidden;
+      if (r.text.isNotEmpty) await paste(r.text);
+    } catch (e) {
+      d.done();
+      _fail(e);
+    }
+  }
+
+  /// Done, or null as soon as the queue is blocked (login, credits): no
+  /// point waiting 45 s for something that cannot happen.
+  static Future<Recording?> _waitOrBlocked(int id) {
+    final c = Completer<Recording?>();
+    final pipe = Pipeline.instance;
+    void onBlocked() {
+      if (pipe.blocked.value != null && !c.isCompleted) c.complete(null);
+    }
+
+    pipe.blocked.addListener(onBlocked);
+    pipe.waitDone(id).then((r) {
+      if (!c.isCompleted) c.complete(r);
+    });
+    return c.future.whenComplete(() => pipe.blocked.removeListener(onBlocked));
+  }
+
+  static bool get _wayland =>
+      (Platform.environment['XDG_SESSION_TYPE'] ?? '') == 'wayland';
+
+  static const _terminals = {
+    'Alacritty',
+    'kitty',
+    'foot',
+    'com.mitchellh.ghostty',
+    'org.wezfurlong.wezterm',
+    'org.gnome.Ptyxis',
+    'org.kde.konsole',
+  };
+
+  /// Clipboard, then the paste key.
+  ///
+  /// Wayland (KWin): no virtual-keyboard protocol for wtype, so ydotool
+  /// (uinput, needs ydotoold). Terminals take Ctrl+Shift+V, the active
+  /// window class comes from kdotool. Same as plasma-setup's
+  /// sprecho-paste-bridge-kde. X11: xclip + Shift+Insert (works in terminals).
+  static Future<void> paste(String text) async {
+    if (!_wayland) {
+      await _pipe('xclip', ['-selection', 'clipboard', '-i'], text);
+      await _pipe('xclip', ['-selection', 'primary', '-i'], text);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await _run('xdotool', ['key', '--delay', '50', 'shift+Insert']);
+      return;
+    }
+    await _pipe('wl-copy', [], text);
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    var keys = 'ctrl+v';
+    final cls = await _run(_kdotool(), [
+      'getactivewindow',
+      'getwindowclassname',
+    ]);
+    if (cls != null && _terminals.contains(cls.trim())) keys = 'ctrl+shift+v';
+    if (await _run('ydotool', ['key', '--delay', '30', keys]) == null) {
+      // No ydotool: wlroots compositors have the protocol for wtype.
+      await _run(
+        'wtype',
+        keys == 'ctrl+v'
+            ? ['-M', 'ctrl', '-k', 'v', '-m', 'ctrl']
+            : [
+                '-M',
+                'ctrl',
+                '-M',
+                'shift',
+                '-k',
+                'v',
+                '-m',
+                'shift',
+                '-m',
+                'ctrl',
+              ],
+      );
+    }
+  }
+
+  static String _kdotool() {
+    final local = '${Platform.environment['HOME']}/.cargo/bin/kdotool';
+    return File(local).existsSync() ? local : 'kdotool';
+  }
+
+  /// Runs a tool; null when it is missing or fails.
+  static Future<String?> _run(String cmd, List<String> args) async {
+    try {
+      final r = await Process.run(cmd, args);
+      return r.exitCode == 0 ? '${r.stdout}' : null;
+    } on ProcessException {
+      return null;
+    }
+  }
+
+  static Future<void> copy(String text) async {
+    if (_wayland) {
+      await _pipe('wl-copy', [], text);
+    } else {
+      await _pipe('xclip', ['-selection', 'clipboard', '-i'], text);
+    }
+  }
+
+  static Future<void> _pipe(String cmd, List<String> args, String input) async {
+    try {
+      final proc = await Process.start(cmd, args);
+      proc.stdin.write(input);
+      await proc.stdin.close();
+      // xclip forks and keeps serving the selection; do not wait on it.
+      unawaited(proc.exitCode);
+    } on ProcessException {
+      // Tool missing; the UI still has the text.
+    }
+  }
+}

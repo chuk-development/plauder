@@ -1,0 +1,71 @@
+# Plauder (Flutter, Android + Linux)
+
+Ersetzt die Tauri-GUI und `voice-input.sh`. Warum: `../docs/WARUM.md`.
+
+## Wie es arbeitet
+
+```
+Aufnahme (FLAC 16 kHz mono, verlustfrei)
+  -> Datei + Zeile in SQLite (status queued)      ab hier geht nichts verloren
+  -> POST api.chuk.chat/v1/audio/transcriptions   (whisper-large-v3)
+  -> POST api.chuk.chat/v1/chat/completions        (Bereinigung, gpt-oss-120b)
+  -> Text einfügen
+```
+
+- Login = chuk.chat-Konto (Supabase GoTrue, eigener Mini-Client `lib/auth.dart`).
+  Der Server speichert nur Konto und Verbrauch, keine Inhalte.
+- Offline-Queue `lib/pipeline.dart`: Netzfehler, Timeout, 5xx = Zeile bleibt,
+  Retry 3 s .. 2 min, sofort bei Netzwechsel (Android) und App-Start.
+  401 und 402 sperren die Queue, bis Login/Guthaben wieder da ist. Nie ein Logout
+  wegen Netz. Ergebnisse, die später als 45 s kommen, werden NICHT eingefügt
+  (Cursor ist woanders), sie stehen im Verlauf.
+- Daten nur lokal: Linux `~/.local/share/plauder/` (`plauder.db`, `prefs.json`,
+  `audio/`), Android im privaten App-Ordner. Keine Synchronisierung.
+- Audio: FLAC ist verlustfrei (geprüft: dekodiertes PCM ist bit-identisch zum WAV)
+  und halb so groß wie WAV, ~16 KB/s. Schalter "Sparsamer Upload" = Opus ~3 KB/s.
+  Vergleich der Transkripte: `tool/audio-ab.sh clip.wav`.
+
+## Linux
+
+```sh
+tool/build.sh linux
+B=build/linux/x64/release/bundle/plauder
+$B            # Dienst: Socket + Overlay-Pille (Autostart)
+$B toggle     # fürs Tastenkürzel; startet den Dienst, falls er nicht läuft
+$B ui         # Verlauf, Korrekturen, Einstellungen, Login
+```
+
+- Overlay: Fenster genau so groß wie die Pille (208x44), kein Rand drumherum.
+  Wayland: Layer-Shell (`gtk-layer-shell`, unten mittig, nimmt nie Fokus).
+  X11: Fenster vom Typ Notification, ohne Fokus, unten mittig.
+- Einfügen: X11 `xclip` + `xdotool` Shift+Insert. Wayland/KWin: `wl-copy` + `ydotool`
+  (braucht `ydotoold`), Terminals bekommen Ctrl+Shift+V (Klasse per `kdotool`).
+- Aufnahme über `ffmpeg` (Paket `record_linux`).
+- SQLite kommt vom System (`libsqlite3.so.0`, in den Runner gelinkt), nicht gebündelt.
+  Tests darum mit `tool/build.sh test` (preloadet die Lib).
+
+## Android
+
+So wie Wispr Flow (APK 2.8.8 untersucht): **keine eigene Tastatur**, sondern ein
+AccessibilityService. Er sieht das fokussierte Textfeld, zeigt daneben eine Blase
+(TYPE_ACCESSIBILITY_OVERLAY, braucht kein "über anderen Apps"-Recht) und schreibt den
+Text direkt ins Feld: ab API 33 per InputConnection (`flagInputMethodEditor`), sonst
+`ACTION_SET_TEXT`, sonst Zwischenablage + Einfügen. Mikrofon im Hintergrund per
+Foreground-Service Typ microphone, nur während der Aufnahme.
+
+Der Service startet eine eigene Flutter-Engine (`serviceMain` in `lib/main.dart`),
+also läuft dieselbe Dart-Pipeline wie auf Linux. Beide Engines teilen die DB (WAL)
+und `prefs.json`; eine Zeile nimmt sich immer nur eine Engine (Lease).
+
+```sh
+tool/build.sh android    # ~8 MB arm64
+```
+
+Größe: Die Flutter-Engine allein ist komprimiert 5,4 MB. Darum keine großen Pakete:
+kein Supabase-SDK, kein shared_preferences, kein path_provider, kein connectivity_plus,
+keine gebündelte SQLite, Fonts auf Latin gekürzt.
+
+## Konfiguration
+
+`app/defines.json` (gitignored): `{"SUPABASE_URL": "...", "SUPABASE_ANON_KEY": "..."}`
+(dasselbe Projekt wie chuk.chat). Optional `API_BASE_URL` (Standard `https://api.chuk.chat`).

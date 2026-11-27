@@ -31,11 +31,20 @@ Netzfehler → status bleibt, Retry mit Backoff, sobald Netz da ist.
 | Android | offen, siehe Fragen |
 | Server | offen, siehe Fragen. Speichert nur Konto + Verbrauch |
 
-## Offene Fragen
+## Stand 2026-11-27
 
-1. Server: eigener Proxy (Login, Verbrauch, Groq-Key liegt auf dem Server)
-   oder jeder Nutzer trägt seinen Groq-Key selbst ein?
-2. Android-Eingabe: eigene Tastatur (IME) mit Mic-Knopf, schwebende Blase
-   über allen Apps, oder nur App + Clipboard?
-3. Name der Alternative, deren Design übernommen werden soll.
-4. Tauri-Version: löschen, sobald Flutter auf Linux läuft, oder behalten?
+Umgesetzt in `app/` (Details: `app/README.md`):
+
+- Server: api.chuk.chat (Repo `~/git/api_server`), chuk.chat-Konto.
+- Android: wie Wispr Flow (AccessibilityService + Blase), nicht als Tastatur.
+- Linux: Dienst mit Overlay-Pille + `plauder toggle` + `plauder ui`.
+- Audio FLAC (verlustfrei), Opus optional.
+- APK ~8 MB arm64 (Flutter-Engine allein 5,4 MB).
+
+Offen:
+
+- Wortschatz-Lerner aus `voice-input.sh` (learn_vocabulary) nach Dart portieren.
+- Alten Verlauf (`~/.local/share/plauder/history.db`) importieren.
+- Tauri-GUI und Shell-Skripte löschen, wenn Flutter auf Linux im Alltag läuft.
+- Autostart-Unit + .desktop für den Linux-Dienst.
+- A/B-Test FLAC gegen Opus mit echten Clips (`app/tool/audio-ab.sh`).

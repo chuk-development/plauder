@@ -1,0 +1,42 @@
+name: plauder
+description: "A new Flutter project."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.6.0
+  material_ui: ^1.1.0
+  path: ^1.9.1
+  record: ^7.2.0
+  sqflite: ^2.4.6
+  sqflite_common_ffi: ^2.4.7
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+# No bundled SQLite (saves 1.7 MB per ABI). Linux links the system library into
+# the runner (linux/runner/CMakeLists.txt). Android uses sqflite, which talks to
+# the platform's own SQLite through Java and never loads this one.
+hooks:
+  user_defines:
+    sqlite3:
+      source: process
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/cleanup_prompt.txt
+  fonts:
+    - family: Figtree
+      fonts:
+        - asset: assets/fonts/Figtree.ttf
+    - family: EBGaramond
+      fonts:
+        - asset: assets/fonts/EBGaramond.ttf
+
