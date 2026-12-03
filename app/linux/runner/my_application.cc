@@ -28,8 +28,17 @@ G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
-  // The overlay stays hidden until Dart asks for it (recording starts).
-  if (!self->overlay) gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
+  GtkWidget* window = gtk_widget_get_toplevel(GTK_WIDGET(view));
+  gtk_widget_show(window);
+  if (self->overlay) {
+    // The overlay stays mapped for the whole session and only draws nothing
+    // when idle. Hiding and showing it again lost every frame after the
+    // first one: the pill was visible once after a restart, then never
+    // (2026-12-03). Empty input region: clicks always go through it.
+    cairo_region_t* none = cairo_region_create();
+    gtk_widget_input_shape_combine_region(window, none);
+    cairo_region_destroy(none);
+  }
 }
 
 // No layer shell (X11, or a compositor without it): place the pill at the
@@ -54,10 +63,10 @@ static void window_method_cb(FlMethodChannel* channel, FlMethodCall* call,
   MyApplication* self = MY_APPLICATION(user_data);
   const gchar* method = fl_method_call_get_name(call);
   if (strcmp(method, "show") == 0) {
+    // Never gtk_widget_show/hide here, see first_frame_cb.
     place_overlay(self);
-    gtk_widget_show(GTK_WIDGET(self->window));
   } else if (strcmp(method, "hide") == 0) {
-    gtk_widget_hide(GTK_WIDGET(self->window));
+    // Nothing: Dart draws an empty, transparent frame.
   } else {
     fl_method_call_respond_not_implemented(call, nullptr);
     return;

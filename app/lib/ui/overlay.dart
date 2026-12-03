@@ -140,6 +140,14 @@ class _OverlayAppState extends State<OverlayApp> {
         content = const SizedBox();
     }
 
+    // Idle: draw nothing. The window stays mapped (see my_application.cc),
+    // so a transparent frame is what "hidden" means.
+    if (_status == OverlayStatus.hidden) {
+      return const Directionality(
+        textDirection: TextDirection.ltr,
+        child: SizedBox.shrink(),
+      );
+    }
     return Directionality(
       textDirection: TextDirection.ltr,
       child: Center(

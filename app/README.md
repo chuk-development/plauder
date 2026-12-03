@@ -61,6 +61,12 @@ $B ui         # Verlauf, Korrekturen, Einstellungen, Login
   KDE-Menü) zeichnete Flutter auf NVIDIA nichts, Pille und `plauder ui` blieben unsichtbar.
   `linux/runner/main.cc` setzt die Variable jetzt selbst. Die Pille erscheint auf dem Monitor, auf
   dem KWin gerade den Fokus hat.
+- Falle Pille nur einmal sichtbar: nach `gtk_widget_hide` + `show` bekam die Layer-Fläche kein neues
+  Bild mehr (sichtbar nur bei der ersten Aufnahme nach einem Neustart). Jetzt bleibt sie dauerhaft
+  gemappt, zeichnet im Leerlauf nichts und hat eine leere Eingaberegion (Klicks gehen durch).
+- Kiri kachelte die Pille (Klasse `plauder`) wie ein Fenster und halbierte die Spalten. Regel in
+  `~/.config/kwinrc` `[Script-kiri] windowRules`: `{"appId":"^plauder$","tile":false,...}`, danach
+  Kiri per `/Scripting unloadScript kiri` + `start` neu laden.
 - Falle Zwischenablage: `wl-copy` ohne `--type` bot unter KWin einen kaputten MIME-Typ an.
   `wl-paste` las ihn, aber keine App fand Text, Ctrl+V fügte nichts ein. Darum immer
   `--type 'text/plain;charset=utf-8'`. `ydotool` 0.1.8 (mit `ydotoold`) liefert Tasten korrekt,
