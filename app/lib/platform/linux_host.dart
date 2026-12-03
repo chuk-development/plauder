@@ -16,6 +16,12 @@ import '../recorder.dart';
 /// only writes "toggle" to the socket of the running app and exits.
 enum OverlayStatus { hidden, recording, busy, saved, error }
 
+/// One line in the journal (`journalctl --user -u plauder`). Never the
+/// dictated text itself, only lengths and exit codes.
+void plog(String m) => stderr.writeln(
+  '[plauder ${DateTime.now().toIso8601String().substring(11, 23)}] $m',
+);
+
 class LinuxHost {
   /// What the overlay pill shows.
   static final ValueNotifier<OverlayStatus> status = ValueNotifier(
@@ -32,7 +38,9 @@ class LinuxHost {
     try {
       await Dictation.instance.start();
       status.value = OverlayStatus.recording;
+      plog('recording');
     } catch (e) {
+      plog('start failed: $e');
       _fail(e);
     }
   }
@@ -89,6 +97,7 @@ class LinuxHost {
   }
 
   Future<void> _handle(String cmd) async {
+    plog('cmd $cmd, state ${Dictation.instance.state.name}');
     final d = Dictation.instance;
     switch (cmd) {
       case 'toggle':
@@ -115,9 +124,21 @@ class LinuxHost {
         status.value = OverlayStatus.hidden;
         return;
       }
-      status.value = OverlayStatus.busy;
-      final r = await Pipeline.instance.waitDoneOrBlocked(id);
+      // The mic is free again: the next key press may start a new
+      // dictation at once, while this one is still being written.
       d.done();
+      status.value = OverlayStatus.busy;
+      final row = await Pipeline.instance.db.get(id);
+      final f = File(row?.audioPath ?? '');
+      plog(
+        'stopped, row $id, ${row?.audioDurationMs} ms, '
+        '${await f.exists() ? await f.length() : -1} bytes',
+      );
+      final r = await Pipeline.instance.waitDoneOrBlocked(id);
+      plog(
+        'row $id: ${r == null ? 'not done in time' : 'done, ${r.text.length} chars'}'
+        ' blocked=${Pipeline.instance.blocked.value?.name}',
+      );
       final blocked = Pipeline.instance.blocked.value;
       if (r == null && blocked != null) {
         _fail(
@@ -132,9 +153,13 @@ class LinuxHost {
         status.value = OverlayStatus.saved;
         return;
       }
-      status.value = OverlayStatus.hidden;
+      // A new recording started meanwhile: keep its pill.
+      if (d.state != DictationState.recording) {
+        status.value = OverlayStatus.hidden;
+      }
       if (r.text.isNotEmpty) await paste(r.text);
     } catch (e) {
+      plog('stop failed: $e');
       d.done();
       _fail(e);
     }
@@ -169,12 +194,14 @@ class LinuxHost {
     }
     await _pipe('wl-copy', [], text);
     await Future<void>.delayed(const Duration(milliseconds: 80));
+    plog('clipboard set (${text.length} chars)');
     var keys = 'ctrl+v';
     final cls = await _run(_kdotool(), [
       'getactivewindow',
       'getwindowclassname',
     ]);
     if (cls != null && _terminals.contains(cls.trim())) keys = 'ctrl+shift+v';
+    plog('active window ${cls?.trim()}, keys $keys');
     if (await _run('ydotool', ['key', '--delay', '30', keys]) == null) {
       // No ydotool: wlroots compositors have the protocol for wtype.
       await _run(
@@ -206,8 +233,12 @@ class LinuxHost {
   static Future<String?> _run(String cmd, List<String> args) async {
     try {
       final r = await Process.run(cmd, args);
+      if (r.exitCode != 0) {
+        plog('$cmd ${args.first} exit ${r.exitCode}: ${'${r.stderr}'.trim()}');
+      }
       return r.exitCode == 0 ? '${r.stdout}' : null;
-    } on ProcessException {
+    } on ProcessException catch (e) {
+      plog('$cmd missing: ${e.message}');
       return null;
     }
   }
@@ -227,8 +258,9 @@ class LinuxHost {
       await proc.stdin.close();
       // xclip forks and keeps serving the selection; do not wait on it.
       unawaited(proc.exitCode);
-    } on ProcessException {
+    } on ProcessException catch (e) {
       // Tool missing; the UI still has the text.
+      plog('$cmd missing: ${e.message}');
     }
   }
 }

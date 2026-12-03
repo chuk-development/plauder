@@ -78,6 +78,13 @@ class Pipeline {
     }
 
     sub = changes.where((c) => c == id).listen((_) => check());
+    // Another process (Linux: `plauder ui`) may finish the row; its change
+    // events never reach this one. So also look into the database.
+    final poll = Timer.periodic(
+      const Duration(milliseconds: 300),
+      (_) => check(),
+    );
+    done.future.whenComplete(poll.cancel);
     await check();
     final timer = Timer(timeout, () {
       if (!done.isCompleted) done.complete(null);
