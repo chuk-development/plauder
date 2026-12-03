@@ -18,6 +18,9 @@ import 'theme.dart';
 /// button, tabs History / Corrections / Settings.
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
+
+  /// `plauder ui --tab=1|2`: start on another tab (screenshots).
+  static int initialTab = 0;
   @override
   State<HomePage> createState() => _HomePageState();
 }
@@ -28,7 +31,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   StreamSubscription<DictationState>? _stateSub;
   Timer? _poll;
   bool _a11yOn = true;
-  int _tab = 0;
+  int _tab = HomePage.initialTab;
 
   @override
   void initState() {
@@ -109,112 +112,132 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final busy = Dictation.instance.state == DictationState.processing;
     return Scaffold(
       body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(
-              padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
-              decoration: const BoxDecoration(
-                border: Border(bottom: BorderSide(color: Palette.line)),
+        child: _Centered(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+                decoration: const BoxDecoration(
+                  border: Border(bottom: BorderSide(color: Palette.line)),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Container(
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        color: const Color(0x222DD4BF),
+                        borderRadius: BorderRadius.circular(7),
+                      ),
+                      child: const Icon(
+                        Icons.mic_rounded,
+                        size: 16,
+                        color: Palette.accent,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    const Text(
+                      'Plauder',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    ValueListenableBuilder<ApiFailure?>(
+                      valueListenable: Pipeline.instance.blocked,
+                      builder: (_, f, _) => _StatusDot(blocked: f),
+                    ),
+                    const Spacer(),
+                    FilledButton.icon(
+                      onPressed: busy ? null : _toggle,
+                      style: recording
+                          ? FilledButton.styleFrom(
+                              backgroundColor: Palette.danger,
+                              foregroundColor: Palette.bg,
+                            )
+                          : null,
+                      icon: Icon(
+                        recording ? Icons.stop_rounded : Icons.mic_rounded,
+                        size: 16,
+                      ),
+                      label: Text(
+                        busy
+                            ? 'Writing…'
+                            : recording
+                            ? 'Stop'
+                            : 'Record',
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    IconButton(
+                      tooltip: 'Send waiting dictations',
+                      icon: const Icon(
+                        Icons.refresh_rounded,
+                        size: 20,
+                        color: Palette.muted,
+                      ),
+                      onPressed: () {
+                        Pipeline.instance.kick(resetBackoff: true);
+                        _refresh();
+                      },
+                    ),
+                  ],
+                ),
               ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Container(
-                    width: 28,
-                    height: 28,
-                    decoration: BoxDecoration(
-                      color: const Color(0x222DD4BF),
-                      borderRadius: BorderRadius.circular(7),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    _Tabs(
+                      index: _tab,
+                      onChanged: (i) => setState(() => _tab = i),
+                      tabs: const [
+                        (Icons.history_rounded, 'History'),
+                        (Icons.spellcheck_rounded, 'Corrections'),
+                        (Icons.settings_outlined, 'Settings'),
+                      ],
                     ),
-                    child: const Icon(
-                      Icons.mic_rounded,
-                      size: 16,
-                      color: Palette.accent,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  const Text(
-                    'Plauder',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(width: 10),
-                  ValueListenableBuilder<ApiFailure?>(
-                    valueListenable: Pipeline.instance.blocked,
-                    builder: (_, f, _) => _StatusDot(blocked: f),
-                  ),
-                  const Spacer(),
-                  FilledButton.icon(
-                    onPressed: busy ? null : _toggle,
-                    style: recording
-                        ? FilledButton.styleFrom(
-                            backgroundColor: Palette.danger,
-                            foregroundColor: Palette.bg,
-                          )
-                        : null,
-                    icon: Icon(
-                      recording ? Icons.stop_rounded : Icons.mic_rounded,
-                      size: 16,
-                    ),
-                    label: Text(
-                      busy
-                          ? 'Writing…'
-                          : recording
-                          ? 'Stop'
-                          : 'Record',
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  IconButton(
-                    tooltip: 'Send waiting dictations',
-                    icon: const Icon(
-                      Icons.refresh_rounded,
-                      size: 20,
-                      color: Palette.muted,
-                    ),
-                    onPressed: () {
-                      Pipeline.instance.kick(resetBackoff: true);
-                      _refresh();
-                    },
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
-              child: Row(
-                children: [
-                  _Tabs(
-                    index: _tab,
-                    onChanged: (i) => setState(() => _tab = i),
-                    tabs: const [
-                      (Icons.history_rounded, 'History'),
-                      (Icons.spellcheck_rounded, 'Corrections'),
-                      (Icons.settings_outlined, 'Settings'),
-                    ],
-                  ),
-                ],
+              if (Platform.isAndroid && !_a11yOn)
+                _SetupBanner(onDone: _checkSetup),
+              ValueListenableBuilder<ApiFailure?>(
+                valueListenable: Pipeline.instance.blocked,
+                builder: (_, f, _) =>
+                    f == null ? const SizedBox() : _BlockedBanner(f),
               ),
-            ),
-            if (Platform.isAndroid && !_a11yOn)
-              _SetupBanner(onDone: _checkSetup),
-            ValueListenableBuilder<ApiFailure?>(
-              valueListenable: Pipeline.instance.blocked,
-              builder: (_, f, _) =>
-                  f == null ? const SizedBox() : _BlockedBanner(f),
-            ),
-            Expanded(
-              child: switch (_tab) {
-                0 => HistoryTab(items: _items, onCopy: _copy),
-                1 => const CorrectionsTab(),
-                _ => const SettingsTab(),
-              },
-            ),
-          ],
+              Expanded(
+                child: switch (_tab) {
+                  0 => HistoryTab(items: _items, onCopy: _copy),
+                  1 => const CorrectionsTab(),
+                  _ => const SettingsTab(),
+                },
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
+}
+
+/// One centred column, at most 880 px wide, on every screen size.
+class _Centered extends StatelessWidget {
+  const _Centered({required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.topCenter,
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 880),
+      child: child,
+    ),
+  );
 }
 
 class _StatusDot extends StatelessWidget {

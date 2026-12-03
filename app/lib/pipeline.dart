@@ -220,8 +220,8 @@ class Pipeline {
         await api.transcribe(
           audio: file,
           model: s.whisperModel,
-          prompt: buildWhisperPrompt(vocab, s.language),
-          language: s.language,
+          prompt: buildWhisperPrompt(vocab, hintLanguage(s.language)),
+          language: whisperLanguage(s.language),
         ),
       );
       await db.update(r.id, {

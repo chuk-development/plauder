@@ -21,18 +21,34 @@ class Settings {
   /// Another engine (Android service) may have written new values.
   Future<void> reload() => _p.reload();
 
-  String get language => _p.getString('language') ?? 'de';
-  set language(String v) => _p.set('language', v);
+  /// Stored as 'lang' (auto:de, auto, de, ...). Before 2026-12-03 the key
+  /// was 'language' with '' for auto and 'de' as the default.
+  String get language {
+    final v = _p.getString('lang');
+    if (v != null && languageChoices.containsKey(v)) return v;
+    final old = _p.getString('language');
+    if (old == null || old == 'de') return 'auto:de';
+    if (old.isEmpty) return 'auto';
+    return languageChoices.containsKey(old) ? old : 'auto:de';
+  }
+
+  set language(String v) => _p.set('lang', v);
 
   String get vocabulary => _p.getString('vocabulary') ?? '';
   set vocabulary(String v) => _p.set('vocabulary', v);
 
-  String get whisperModel =>
-      _p.getString('whisper_model') ?? defaultWhisperModel;
+  String get whisperModel {
+    final v = _p.getString('whisper_model');
+    return transcriptionModels.any((m) => m.id == v) ? v! : defaultWhisperModel;
+  }
+
   set whisperModel(String v) => _p.set('whisper_model', v);
 
-  String get cleanupModel =>
-      _p.getString('cleanup_model') ?? defaultCleanupModel;
+  String get cleanupModel {
+    final v = _p.getString('cleanup_model');
+    return cleanupModels.any((m) => m.id == v) ? v! : defaultCleanupModel;
+  }
+
   set cleanupModel(String v) => _p.set('cleanup_model', v);
 
   bool get cleanupEnabled => _p.getBool('cleanup_enabled') ?? true;

@@ -41,6 +41,10 @@ Future<void> main(List<String> args) async {
   if (cmd == 'ui') {
     Pipeline.instance.onKick = () => LinuxHost.send('kick');
     HistoryTab.openFirst = args.contains('--open-first');
+    for (final a in args) {
+      if (a.startsWith('--tab='))
+        HomePage.initialTab = int.tryParse(a.substring(6)) ?? 0;
+    }
     // History and settings. The service keeps the overlay and the keybind.
     runApp(const PlauderApp());
     return;

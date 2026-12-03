@@ -29,7 +29,8 @@ void main() {
   });
 
   test('whisper prompt is a sentence, not a list', () {
-    expect(buildWhisperPrompt('', 'de'), '');
+    expect(buildWhisperPrompt('', ''), '');
+    expect(buildWhisperPrompt('', 'de'), startsWith('Kurze Notiz'));
     expect(
       buildWhisperPrompt('Claude, Playwright', 'de'),
       contains('Wir arbeiten heute mit Claude, Playwright.'),

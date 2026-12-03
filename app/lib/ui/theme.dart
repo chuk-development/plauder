@@ -84,6 +84,7 @@ ThemeData buildTheme() {
       ),
     ),
     switchTheme: SwitchThemeData(
+      trackOutlineColor: WidgetStateProperty.all(Palette.line),
       thumbColor: WidgetStateProperty.resolveWith(
         (s) =>
             s.contains(WidgetState.selected) ? Palette.onAccent : Palette.muted,

@@ -7,11 +7,19 @@ import 'db.dart';
 /// Whisper copies the register of its prompt. A bare word list makes it emit
 /// fragments, so the terms ride inside a dull carrier sentence.
 String buildWhisperPrompt(String vocabulary, String language) {
-  if (vocabulary.trim().isEmpty) return '';
-  final v = vocabulary.length > 450 ? vocabulary.substring(0, 450) : vocabulary;
+  // Without vocabulary the carrier alone still nudges auto-detection
+  // towards the expected language.
+  final v = vocabulary.trim().isEmpty
+      ? ''
+      : (vocabulary.length > 450 ? vocabulary.substring(0, 450) : vocabulary);
   if (language.startsWith('de')) {
-    return 'Kurze Notiz zum Projekt, bitte sauber mitschreiben. '
-        'Wir arbeiten heute mit $v.';
+    return 'Kurze Notiz zum Projekt, bitte sauber mitschreiben.'
+        '${v.isEmpty ? '' : ' Wir arbeiten heute mit $v.'}';
+  }
+  if (v.isEmpty) {
+    return language.startsWith('en')
+        ? 'A short note, please write it down properly.'
+        : '';
   }
   return 'A short note, please write it down properly. '
       'Today we are working with $v.';

@@ -38,6 +38,13 @@ class CleanupResult {
 }
 
 /// Client for api.chuk.chat. The server stores account and usage only.
+String? _provider(String model) {
+  for (final m in cleanupModels) {
+    if (m.id == model) return m.provider;
+  }
+  return null;
+}
+
 class ChukApi {
   ChukApi({http.Client? client}) : _http = client ?? http.Client();
   final http.Client _http;
@@ -134,7 +141,7 @@ class ChukApi {
       if (model.startsWith('openai/gpt-oss')) 'reasoning_effort': 'low',
       // Groq: lowest latency for this model (api_server docs/plauder.md).
       // Without it the server picks the cheapest provider.
-      if (model == 'openai/gpt-oss-120b') 'provider': 'groq',
+      'provider': ?_provider(model),
     };
     final res = await _http.post(
       Uri.parse('$apiBase/v1/chat/completions'),

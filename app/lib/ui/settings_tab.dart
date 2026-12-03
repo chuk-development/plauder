@@ -5,19 +5,9 @@ import '../config.dart';
 import '../settings.dart';
 import 'theme.dart';
 
-const _languages = {
-  '': 'Auto-detect',
-  'de': 'German',
-  'en': 'English',
-  'fr': 'French',
-  'es': 'Spanish',
-  'it': 'Italian',
-  'nl': 'Dutch',
-  'pl': 'Polish',
-  'tr': 'Turkish',
-  'ru': 'Russian',
-};
-
+/// Settings in groups. Each row: title and one line of help on the left,
+/// the control on the right, a divider between rows. Only real choices,
+/// no free text for model names.
 class SettingsTab extends StatefulWidget {
   const SettingsTab({super.key});
   @override
@@ -27,177 +17,132 @@ class SettingsTab extends StatefulWidget {
 class _SettingsTabState extends State<SettingsTab> {
   final s = Settings.instance;
   late final _vocab = TextEditingController(text: s.vocabulary);
-  late final _whisper = TextEditingController(text: s.whisperModel);
-  late final _llm = TextEditingController(text: s.cleanupModel);
   late final _prompt = TextEditingController(text: s.systemPrompt);
-
-  @override
-  void dispose() {
-    _save();
-    super.dispose();
-  }
-
-  void _save() {
-    s.vocabulary = _vocab.text;
-    s.whisperModel = _whisper.text.trim().isEmpty
-        ? defaultWhisperModel
-        : _whisper.text.trim();
-    s.cleanupModel = _llm.text.trim().isEmpty
-        ? defaultCleanupModel
-        : _llm.text.trim();
-    s.systemPrompt = _prompt.text;
-  }
-
-  Widget _section(String title, List<Widget> children, {String? hint}) =>
-      Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        padding: const EdgeInsets.all(14),
-        decoration: card(),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(title.toUpperCase(), style: labelStyle),
-            if (hint != null) ...[
-              const SizedBox(height: 4),
-              Text(
-                hint,
-                style: const TextStyle(
-                  color: Palette.muted,
-                  fontSize: 12,
-                  height: 1.4,
-                ),
-              ),
-            ],
-            const SizedBox(height: 10),
-            ...children,
-          ],
-        ),
-      );
-
-  Widget _switch(
-    String title,
-    String sub,
-    bool value,
-    ValueChanged<bool> onChanged,
-  ) => Row(
-    crossAxisAlignment: CrossAxisAlignment.center,
-    children: [
-      Expanded(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: const TextStyle(fontSize: 14)),
-            Text(
-              sub,
-              style: const TextStyle(color: Palette.muted, fontSize: 12),
-            ),
-          ],
-        ),
-      ),
-      Switch(value: value, onChanged: onChanged),
-    ],
-  );
+  bool _showPrompt = false;
 
   @override
   Widget build(BuildContext context) {
     final user = Auth.instance.session.value;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
       children: [
-        _section('Language', [
-          DropdownButtonFormField<String>(
-            initialValue: _languages.containsKey(s.language) ? s.language : '',
-            dropdownColor: Palette.raised,
-            items: [
-              for (final e in _languages.entries)
-                DropdownMenuItem(value: e.key, child: Text(e.value)),
-            ],
-            onChanged: (v) => setState(() => s.language = v ?? ''),
+        _Group('Speech', [
+          _Row(
+            title: 'Language',
+            help: 'Auto-detect also catches English; "mostly German" helps short clips.',
+            control: _Drop<String>(
+              value: s.language,
+              items: {for (final e in languageChoices.entries) e.key: e.value},
+              onChanged: (v) => setState(() => s.language = v),
+            ),
           ),
-        ]),
-        _section(
-          'Vocabulary',
-          [
-            TextField(
+          _Row(
+            title: 'Transcription model',
+            help: _detail(transcriptionModels, s.whisperModel),
+            control: _Drop<String>(
+              value: s.whisperModel,
+              items: {for (final m in transcriptionModels) m.id: m.label},
+              onChanged: (v) => setState(() => s.whisperModel = v),
+            ),
+          ),
+          _Row(
+            title: 'Vocabulary',
+            help: 'Names and jargon, separated by commas. Whisper gets them as a hint.',
+            below: TextField(
               controller: _vocab,
+              minLines: 1,
               maxLines: 3,
-              onChanged: (_) => _save(),
+              onChanged: (v) => s.vocabulary = v,
               decoration: const InputDecoration(
                 hintText: 'Claude, Playwright, Supabase',
               ),
             ),
-          ],
-          hint: 'Names and jargon, separated by commas. Whisper gets them as a hint.',
-        ),
-        _section('Models', [
-          TextField(
-            controller: _whisper,
-            onChanged: (_) => _save(),
-            decoration: const InputDecoration(labelText: 'Transcription'),
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _llm,
-            onChanged: (_) => _save(),
-            decoration: const InputDecoration(labelText: 'Cleanup (LLM)'),
-          ),
-          const SizedBox(height: 10),
-          _switch(
-            'Clean up text',
-            'Punctuation, filler words, self-corrections',
-            s.cleanupEnabled,
-            (v) => setState(() => s.cleanupEnabled = v),
           ),
         ]),
-        _section('Cleanup prompt', [
-          TextField(
-            controller: _prompt,
-            maxLines: 12,
-            onChanged: (_) => _save(),
-            style: const TextStyle(
-              fontSize: 12,
-              fontFamily: 'monospace',
-              height: 1.4,
+        _Group('Cleanup', [
+          _Row(
+            title: 'Clean up text',
+            help:
+                'Punctuation, filler words, self-corrections. Your words stay.',
+            control: Switch(
+              value: s.cleanupEnabled,
+              onChanged: (v) => setState(() => s.cleanupEnabled = v),
             ),
           ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: () => setState(() {
-                _prompt.text = s.defaultPrompt;
-                _save();
-              }),
-              child: const Text('Restore default'),
+          if (s.cleanupEnabled)
+            _Row(
+              title: 'Cleanup model',
+              help: _detail(cleanupModels, s.cleanupModel),
+              control: _Drop<String>(
+                value: s.cleanupModel,
+                items: {for (final m in cleanupModels) m.id: m.label},
+                onChanged: (v) => setState(() => s.cleanupModel = v),
+              ),
             ),
-          ),
+          if (s.cleanupEnabled)
+            _Row(
+              title: 'Cleanup prompt',
+              help: 'The rules the model follows. Change only to tune it.',
+              control: TextButton(
+                onPressed: () => setState(() => _showPrompt = !_showPrompt),
+                child: Text(_showPrompt ? 'Hide' : 'Edit'),
+              ),
+              below: !_showPrompt
+                  ? null
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        TextField(
+                          controller: _prompt,
+                          maxLines: 14,
+                          onChanged: (v) => s.systemPrompt = v,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontFamily: 'monospace',
+                            height: 1.4,
+                          ),
+                        ),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            onPressed: () => setState(() {
+                              _prompt.text = s.defaultPrompt;
+                              s.systemPrompt = s.defaultPrompt;
+                            }),
+                            child: const Text('Restore default'),
+                          ),
+                        ),
+                      ],
+                    ),
+            ),
         ]),
-        _section(
+        _Group(
           'Storage',
           [
-            _switch(
-              'Keep audio',
-              'Needed to transcribe again and to compare models',
-              s.keepAudio,
-              (v) => setState(() => s.keepAudio = v),
+            _Row(
+              title: 'Keep audio',
+              help: 'Needed to transcribe again and to compare models.',
+              control: Switch(
+                value: s.keepAudio,
+                onChanged: (v) => setState(() => s.keepAudio = v),
+              ),
             ),
-            const SizedBox(height: 8),
-            _switch(
-              'Small uploads',
-              'Opus instead of FLAC: 5x smaller, not lossless',
-              s.compactAudio,
-              (v) => setState(() => s.compactAudio = v),
+            _Row(
+              title: 'Small uploads',
+              help: 'Opus instead of FLAC: 5x smaller, but not lossless.',
+              control: Switch(
+                value: s.compactAudio,
+                onChanged: (v) => setState(() => s.compactAudio = v),
+              ),
             ),
           ],
-          hint:
-              'Dictations stay on this device. The server keeps only your '
-              'account and your usage.',
+          footer: 'Dictations stay on this device. The server keeps only your account and usage.',
         ),
-        _section('Account', [
-          Text(user?.email ?? '-'),
-          const SizedBox(height: 10),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: OutlinedButton(
+        _Group('Account', [
+          _Row(
+            title: user?.email ?? 'Not signed in',
+            help: 'chuk.chat account',
+            control: OutlinedButton(
               onPressed: () => Auth.instance.signOut(),
               child: const Text('Sign out'),
             ),
@@ -206,4 +151,152 @@ class _SettingsTabState extends State<SettingsTab> {
       ],
     );
   }
+
+  static String _detail(List<ModelChoice> list, String id) =>
+      list.firstWhere((m) => m.id == id, orElse: () => list.first).detail;
+}
+
+class _Group extends StatelessWidget {
+  const _Group(this.title, this.rows, {this.footer});
+  final String title;
+  final List<Widget> rows;
+  final String? footer;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 24),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 4, bottom: 8),
+          child: Text(title.toUpperCase(), style: labelStyle),
+        ),
+        Container(
+          decoration: card(),
+          child: Column(
+            children: [
+              for (var i = 0; i < rows.length; i++) ...[
+                if (i > 0)
+                  const Divider(height: 1, thickness: 1, color: Palette.line),
+                rows[i],
+              ],
+            ],
+          ),
+        ),
+        if (footer != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+            child: Text(
+              footer!,
+              style: const TextStyle(
+                color: Palette.faint,
+                fontSize: 12,
+                height: 1.4,
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
+class _Row extends StatelessWidget {
+  const _Row({
+    required this.title,
+    required this.help,
+    this.control,
+    this.below,
+  });
+  final String title;
+  final String help;
+  final Widget? control;
+  final Widget? below;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      // Narrow (phone): the control goes under the text.
+      final narrow = box.maxWidth < 520;
+      final text = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            help,
+            style: const TextStyle(
+              color: Palette.muted,
+              fontSize: 12,
+              height: 1.35,
+            ),
+          ),
+        ],
+      );
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (narrow) ...[
+              text,
+              if (control != null) ...[
+                const SizedBox(height: 10),
+                Align(alignment: Alignment.centerLeft, child: control!),
+              ],
+            ] else
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(child: text),
+                  if (control != null) ...[const SizedBox(width: 16), control!],
+                ],
+              ),
+            if (below != null) ...[const SizedBox(height: 12), below!],
+          ],
+        ),
+      );
+    },
+  );
+}
+
+/// Compact dropdown with fixed width, so all controls line up.
+class _Drop<T> extends StatelessWidget {
+  const _Drop({
+    required this.value,
+    required this.items,
+    required this.onChanged,
+  });
+  final T value;
+  final Map<T, String> items;
+  final ValueChanged<T> onChanged;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 240,
+    child: DropdownButtonFormField<T>(
+      initialValue: value,
+      isExpanded: true,
+      dropdownColor: Palette.raised,
+      borderRadius: BorderRadius.circular(10),
+      style: const TextStyle(
+        fontSize: 13,
+        color: Palette.ink,
+        fontFamily: 'Figtree',
+      ),
+      items: [
+        for (final e in items.entries)
+          DropdownMenuItem(
+            value: e.key,
+            child: Text(e.value, overflow: TextOverflow.ellipsis),
+          ),
+      ],
+      onChanged: (v) {
+        if (v != null) onChanged(v);
+      },
+    ),
+  );
 }
