@@ -53,18 +53,22 @@ class _HistoryTabState extends State<HistoryTab> {
     final pending = all.where((r) => r.pending).length;
     final words = all.fold<int>(0, (s, r) => s + _words(r.text));
 
+    final side = MediaQuery.sizeOf(context).width < 600 ? 16.0 : 24.0;
+    final stats = [
+      _Stat('${all.length}', 'DICTATIONS'),
+      _Stat(_thousands(words), 'WORDS'),
+      _Stat('$today', 'TODAY'),
+      if (pending > 0) _Stat('$pending', 'WAITING', color: Palette.accent),
+    ];
     return ListView(
-      padding: const EdgeInsets.fromLTRB(24, 16, 24, 40),
+      padding: EdgeInsets.fromLTRB(side, 16, side, 40),
       children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
+        Row(
           children: [
-            _Stat('${all.length}', 'RECORDINGS'),
-            _Stat(_thousands(words), 'WORDS TOTAL'),
-            _Stat('$today', 'TODAY'),
-            if (pending > 0)
-              _Stat('$pending', 'WAITING', color: Palette.accent),
+            for (var i = 0; i < stats.length; i++) ...[
+              if (i > 0) const SizedBox(width: 8),
+              Expanded(child: stats[i]),
+            ],
           ],
         ),
         const SizedBox(height: 12),
@@ -94,7 +98,7 @@ class _HistoryTabState extends State<HistoryTab> {
         for (final r in shown)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: _Card(
+            child: HistoryCard(
               r: r,
               open: _open == r.id,
               onToggle: () =>
@@ -138,7 +142,12 @@ class _Stat extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 2),
-        Text(label, style: labelStyle.copyWith(fontSize: 10)),
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: labelStyle.copyWith(fontSize: 10),
+        ),
       ],
     ),
   );
@@ -150,27 +159,30 @@ String _date(DateTime t, {bool time = false}) {
   return time ? '$d/${t.year % 100}, ${two(t.hour)}:${two(t.minute)}' : d;
 }
 
-class _Card extends StatefulWidget {
-  const _Card({
+class HistoryCard extends StatefulWidget {
+  const HistoryCard({
+    super.key,
     required this.r,
     required this.open,
     required this.onToggle,
     required this.onCopy,
+    this.onDeleted,
   });
   final Recording r;
   final bool open;
+  final VoidCallback? onDeleted;
   final VoidCallback onToggle;
   final Future<void> Function(String) onCopy;
   @override
-  State<_Card> createState() => _CardState();
+  State<HistoryCard> createState() => _HistoryCardState();
 }
 
-class _CardState extends State<_Card> {
+class _HistoryCardState extends State<HistoryCard> {
   late final _fix = TextEditingController(text: widget.r.text);
   bool _showDiff = true;
 
   @override
-  void didUpdateWidget(covariant _Card old) {
+  void didUpdateWidget(covariant HistoryCard old) {
     super.didUpdateWidget(old);
     if (old.r.text != widget.r.text) _fix.text = widget.r.text;
   }
@@ -337,23 +349,22 @@ class _CardState extends State<_Card> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text(
-                _date(r.createdAt, time: true),
-                style: const TextStyle(color: Palette.muted, fontSize: 12),
+              Padding(
+                padding: const EdgeInsets.only(right: 2),
+                child: Text(
+                  _date(r.createdAt, time: true),
+                  style: const TextStyle(color: Palette.muted, fontSize: 12),
+                ),
               ),
-              const SizedBox(width: 8),
               _chip(Icons.schedule_rounded, '${secs}s'),
-              if (r.whisperMs != null) ...[
-                const SizedBox(width: 6),
+              if (r.whisperMs != null)
                 _chip(Icons.mic_none_rounded, '${r.whisperMs}ms'),
-              ],
-              if (r.llmMs != null) ...[
-                const SizedBox(width: 6),
-                _chip(Icons.bolt_rounded, '${r.llmMs}ms'),
-              ],
-              const Spacer(),
+              if (r.llmMs != null) _chip(Icons.bolt_rounded, '${r.llmMs}ms'),
               if (clean.isNotEmpty)
                 TextButton.icon(
                   onPressed: () => setState(() => _showDiff = !_showDiff),
@@ -362,7 +373,10 @@ class _CardState extends State<_Card> {
                     _showDiff ? 'Hide diff' : 'Show diff',
                     style: const TextStyle(fontSize: 12),
                   ),
-                  style: TextButton.styleFrom(foregroundColor: Palette.muted),
+                  style: TextButton.styleFrom(
+                    foregroundColor: Palette.muted,
+                    visualDensity: VisualDensity.compact,
+                  ),
                 ),
             ],
           ),
@@ -460,7 +474,10 @@ class _CardState extends State<_Card> {
                   backgroundColor: Palette.dangerBg,
                   side: const BorderSide(color: Color(0x55EF4444)),
                 ),
-                onPressed: () => LocalDb.instance.delete(r.id),
+                onPressed: () async {
+                  await LocalDb.instance.delete(r.id);
+                  widget.onDeleted?.call();
+                },
                 icon: const Icon(Icons.delete_outline_rounded, size: 16),
                 label: const Text('Delete'),
               ),

@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.SharedPreferences
 import android.graphics.PixelFormat
 import android.net.ConnectivityManager
 import android.net.Network
@@ -17,6 +18,7 @@ import android.os.Vibrator
 import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -39,6 +41,7 @@ import kotlin.math.abs
 class PlauderAccessibilityService : AccessibilityService() {
     companion object {
         private const val TAG = "Plauder"
+        const val PREFS = "plauder_bubble"
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -48,7 +51,16 @@ class PlauderAccessibilityService : AccessibilityService() {
     private var bubble: BubbleView? = null
     private var params: WindowManager.LayoutParams? = null
     private var target: AccessibilityNodeInfo? = null
-    private var userOffsetY = 0
+    private lateinit var prefs: SharedPreferences
+    private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
+        when (key) {
+            "scale" -> bubble?.scale = p.getFloat("scale", 1f)
+            "x", "y" -> if (!p.contains("x")) {
+                // "Reset position" in the app: follow the text field again.
+                target?.let { t -> bubble?.let { placeNextTo(t) } }
+            }
+        }
+    }
     private val hideLater = Runnable { hideBubble() }
     private var netCallback: ConnectivityManager.NetworkCallback? = null
 
@@ -56,6 +68,8 @@ class PlauderAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         Log.i(TAG, "service connected")
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs.registerOnSharedPreferenceChangeListener(prefsListener)
         startEngine()
         watchNetwork()
     }
@@ -80,7 +94,18 @@ class PlauderAccessibilityService : AccessibilityService() {
             DartExecutor.DartEntrypoint(loader.findAppBundlePath(), "serviceMain")
         )
         engine = e
-        channel = MethodChannel(e.dartExecutor.binaryMessenger, "plauder/service")
+        val ch = MethodChannel(e.dartExecutor.binaryMessenger, "plauder/service")
+        // Dart sends the mic level while it records; it drives the bars.
+        ch.setMethodCallHandler { call, result ->
+            if (call.method == "level") {
+                val v = (call.arguments as? Number)?.toFloat() ?: 0f
+                bubble?.let { if (it.state == BubbleView.State.RECORDING) it.pushLevel(v) }
+                result.success(null)
+            } else {
+                result.notImplemented()
+            }
+        }
+        channel = ch
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -103,6 +128,7 @@ class PlauderAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onDestroy() {
+        runCatching { prefs.unregisterOnSharedPreferenceChangeListener(prefsListener) }
         hideBubble()
         netCallback?.let {
             val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -118,37 +144,65 @@ class PlauderAccessibilityService : AccessibilityService() {
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-    private fun showBubble(node: AccessibilityNodeInfo) {
+    private val screenW get() = resources.displayMetrics.widthPixels
+    private val screenH get() = resources.displayMetrics.heightPixels
+
+    /** Default place: at the right edge, level with the bottom of the field. */
+    private fun placeNextTo(node: AccessibilityNodeInfo) {
+        val v = bubble ?: return
+        val p = params ?: return
+        if (prefs.contains("x")) return
         val r = Rect()
         node.getBoundsInScreen(r)
-        val size = dp(52)
-        val screenH = resources.displayMetrics.heightPixels
-        val y = (r.bottom - size + userOffsetY).coerceIn(dp(24), screenH - size - dp(24))
+        p.x = screenW - p.width - dp(6)
+        p.y = r.bottom - p.height
+        clampAndUpdate(v, p)
+    }
 
-        val existing = bubble
-        if (existing != null) {
-            params?.let {
-                it.y = y
-                runCatching { wm?.updateViewLayout(existing, it) }
-            }
+    private fun clampAndUpdate(v: BubbleView, p: WindowManager.LayoutParams) {
+        p.x = p.x.coerceIn(0, maxOf(0, screenW - p.width))
+        p.y = p.y.coerceIn(dp(24), maxOf(dp(24), screenH - p.height - dp(24)))
+        runCatching { wm?.updateViewLayout(v, p) }
+    }
+
+    private fun showBubble(node: AccessibilityNodeInfo) {
+        if (bubble != null) {
+            placeNextTo(node)
             return
         }
         val v = BubbleView(this)
+        v.scale = prefs.getFloat("scale", 1f)
+        val (w, h) = v.wantedSize()
         val p = WindowManager.LayoutParams(
-            size, size,
+            w, h,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            // No FLAG_SPLIT_TOUCH: a second finger next to the bubble still
+            // reaches it, so a pinch can resize it.
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.END
-            x = dp(6)
-            this.y = y
+            gravity = Gravity.TOP or Gravity.START
+            x = prefs.getInt("x", screenW - w - dp(6))
+            y = prefs.getInt("y", 0)
+        }
+        // Pill <-> round: grow or shrink away from the nearer screen edge.
+        v.onSizeWanted = { nw, nh ->
+            val pp = params
+            if (pp != null && (pp.width != nw || pp.height != nh)) {
+                val rightSide = pp.x + pp.width / 2 > screenW / 2
+                if (rightSide) pp.x += pp.width - nw
+                pp.y += (pp.height - nh) / 2
+                pp.width = nw
+                pp.height = nh
+                clampAndUpdate(v, pp)
+            }
         }
         attachTouch(v, p)
         runCatching { wm?.addView(v, p) }.onSuccess {
             bubble = v
             params = p
+            if (!prefs.contains("x")) placeNextTo(node) else clampAndUpdate(v, p)
         }.onFailure { Log.w(TAG, "bubble failed", it) }
     }
 
@@ -160,28 +214,59 @@ class PlauderAccessibilityService : AccessibilityService() {
         params = null
     }
 
-    /** Tap = start/stop. Drag = move the bubble up or down. */
+    /**
+     * Tap = start/stop. Drag = move it anywhere (the place is kept).
+     * Pinch = bigger or smaller (kept too).
+     */
     private fun attachTouch(v: BubbleView, p: WindowManager.LayoutParams) {
+        var downX = 0f
         var downY = 0f
+        var startX = 0
         var startY = 0
         var moved = false
+        var scaling = false
+        val pinch = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(d: ScaleGestureDetector): Boolean {
+                scaling = true
+                return true
+            }
+            override fun onScale(d: ScaleGestureDetector): Boolean {
+                v.scale = v.scale * d.scaleFactor
+                return true
+            }
+            override fun onScaleEnd(d: ScaleGestureDetector) {
+                prefs.edit().putFloat("scale", v.scale).apply()
+            }
+        })
         v.setOnTouchListener { _, e ->
-            when (e.action) {
+            pinch.onTouchEvent(e)
+            when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    downX = e.rawX
                     downY = e.rawY
+                    startX = p.x
                     startY = p.y
                     moved = false
+                    scaling = false
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val dy = (e.rawY - downY).toInt()
-                    if (abs(dy) > dp(8)) moved = true
-                    if (moved) {
-                        p.y = startY + dy
-                        runCatching { wm?.updateViewLayout(v, p) }
+                    if (!scaling && e.pointerCount == 1) {
+                        val dx = (e.rawX - downX).toInt()
+                        val dy = (e.rawY - downY).toInt()
+                        if (abs(dx) > dp(8) || abs(dy) > dp(8)) moved = true
+                        if (moved) {
+                            p.x = startX + dx
+                            p.y = startY + dy
+                            clampAndUpdate(v, p)
+                        }
                     }
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (moved) userOffsetY += p.y - startY else onTap(v)
+                    if (moved && !scaling) {
+                        prefs.edit().putInt("x", p.x).putInt("y", p.y).apply()
+                    } else if (!moved && !scaling) {
+                        onTap(v)
+                    }
                 }
             }
             true

@@ -22,10 +22,25 @@ class MainActivity : FlutterActivity() {
                         )
                         result.success(null)
                     }
+                    "bubbleScale" -> result.success(
+                        bubblePrefs().getFloat("scale", 1f).toDouble()
+                    )
+                    "setBubbleScale" -> {
+                        val v = (call.arguments as? Number)?.toFloat() ?: 1f
+                        bubblePrefs().edit().putFloat("scale", v).apply()
+                        result.success(null)
+                    }
+                    "resetBubblePosition" -> {
+                        bubblePrefs().edit().remove("x").remove("y").apply()
+                        result.success(null)
+                    }
                     else -> result.notImplemented()
                 }
             }
     }
+
+    private fun bubblePrefs() =
+        getSharedPreferences(PlauderAccessibilityService.PREFS, MODE_PRIVATE)
 
     private fun accessibilityEnabled(): Boolean {
         val me = ComponentName(this, PlauderAccessibilityService::class.java)

@@ -39,7 +39,12 @@ class _CorrectionsTabState extends State<CorrectionsTab> {
   @override
   Widget build(BuildContext context) {
     return ListView(
-      padding: const EdgeInsets.fromLTRB(24, 16, 24, 40),
+      padding: EdgeInsets.fromLTRB(
+        MediaQuery.sizeOf(context).width < 600 ? 16 : 24,
+        16,
+        MediaQuery.sizeOf(context).width < 600 ? 16 : 24,
+        MediaQuery.sizeOf(context).width < 600 ? 110 : 40,
+      ),
       children: [
         Container(
           padding: const EdgeInsets.all(14),

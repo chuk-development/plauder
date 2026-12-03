@@ -1,7 +1,10 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../auth.dart';
 import '../config.dart';
+import '../platform/android_bridge.dart';
 import '../settings.dart';
 import 'select.dart';
 import 'theme.dart';
@@ -20,12 +23,24 @@ class _SettingsTabState extends State<SettingsTab> {
   late final _vocab = TextEditingController(text: s.vocabulary);
   late final _prompt = TextEditingController(text: s.systemPrompt);
   bool _showPrompt = false;
+  double? _bubble;
+
+  @override
+  void initState() {
+    super.initState();
+    if (Platform.isAndroid) {
+      AndroidBridge.bubbleScale().then((v) {
+        if (mounted) setState(() => _bubble = v);
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final user = Auth.instance.session.value;
+    final side = MediaQuery.sizeOf(context).width < 600 ? 16.0 : 24.0;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(24, 16, 24, 40),
+      padding: EdgeInsets.fromLTRB(side, 16, side, side < 24 ? 110 : 40),
       children: [
         _Group('Speech', [
           _Row(
@@ -126,6 +141,31 @@ class _SettingsTabState extends State<SettingsTab> {
                     ),
             ),
         ]),
+        if (Platform.isAndroid)
+          _Group('Bubble', [
+            _Row(
+              title: 'Size',
+              help: 'Or pinch the bubble with two fingers.',
+              below: Slider(
+                value: (_bubble ?? 1).clamp(0.7, 1.8),
+                min: 0.7,
+                max: 1.8,
+                divisions: 11,
+                onChanged: (v) => setState(() => _bubble = v),
+                onChangeEnd: AndroidBridge.setBubbleScale,
+              ),
+            ),
+            _Row(
+              title: 'Position',
+              help:
+                  'Drag the bubble where you want it. It stays there. '
+                  'Reset: it sits next to the text field again.',
+              control: OutlinedButton(
+                onPressed: AndroidBridge.resetBubblePosition,
+                child: const Text('Reset'),
+              ),
+            ),
+          ]),
         _Group(
           'Storage',
           [

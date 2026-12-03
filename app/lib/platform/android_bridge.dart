@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 
 import '../pipeline.dart';
@@ -20,6 +22,18 @@ class AndroidBridge {
   static Future<void> openAccessibilitySettings() =>
       app.invokeMethod('openAccessibilitySettings');
 
+  /// Size of the floating bubble, 0.7..1.8 (pinch on it does the same).
+  static Future<double> bubbleScale() async =>
+      await app.invokeMethod<double>('bubbleScale') ?? 1.0;
+  static Future<void> setBubbleScale(double v) =>
+      app.invokeMethod('setBubbleScale', v);
+
+  /// The bubble follows the text field again instead of its dragged place.
+  static Future<void> resetBubblePosition() =>
+      app.invokeMethod('resetBubblePosition');
+
+  static StreamSubscription<Object>? _levels;
+
   static Future<void> copy(String text) =>
       Clipboard.setData(ClipboardData(text: text));
 
@@ -32,8 +46,17 @@ class AndroidBridge {
       switch (call.method) {
         case 'start':
           await d.start();
+          // Mic level for the bars in the bubble pill.
+          await _levels?.cancel();
+          _levels = d.amplitude().listen((a) {
+            // dBFS -> 0..1. Speech sits around -35..-10 dB.
+            final v = ((a.current + 50) / 40).clamp(0.0, 1.0);
+            service.invokeMethod('level', v);
+          });
           return true;
         case 'stop':
+          await _levels?.cancel();
+          _levels = null;
           // Returns as soon as the mic is closed, so Kotlin can end the
           // microphone service. The text comes with 'result'.
           return await d.stop();
@@ -46,6 +69,8 @@ class AndroidBridge {
           final b = pipe.blocked.value;
           return {'id': id, 'queued': true, if (b != null) 'blocked': b.name};
         case 'cancel':
+          await _levels?.cancel();
+          _levels = null;
           await d.cancel();
           return true;
         case 'kick':

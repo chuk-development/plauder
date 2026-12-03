@@ -41,6 +41,16 @@ Fixes an diesem PC, die nicht im Plauder-Repo stehen:
 ## Android
 
 Wie Wispr Flow: Bedienungshilfe + Blase am Textfeld, Text geht direkt ins Feld.
+Die Blase ist rund (Mikro); beim Aufnehmen wird sie zur Desktop-Pille (roter Punkt,
+Pegel-Balken, Zeit), danach „Writing“. Ziehen = frei verschieben (Platz bleibt),
+Zwei-Finger-Zoom oder Settings → Bubble = Größe. Settings → Bubble → Reset: sie
+sitzt wieder am Textfeld. Gespeichert in den SharedPreferences `plauder_bubble`.
+App innen wie Wispr Flow: Home (Wörter/wpm/heute zum Wischen, Diktate nach Tag,
+Tippen = Details mit Rohtext/Diff/Korrektur), Dictionary, Settings, schwebende
+Tab-Leiste, Mikro-Knopf rechts daneben (wird beim Aufnehmen zur Pille).
+Emulator-Falle: Startet `agent-device` (UiAutomation), bekommt die Bedienungshilfe
+keine Events mehr. Danach Dienst per `settings put secure enabled_accessibility_services`
+aus- und wieder einschalten, Taps per `adb shell input`.
 Release-APK: `app/tool/build.sh android` (~8 MB arm64). Erste Schritte auf dem Handy:
 anmelden, Mikrofon erlauben, Bedienungshilfe „Plauder“ einschalten.
 

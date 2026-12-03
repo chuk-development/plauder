@@ -11,6 +11,8 @@ import '../platform/linux_host.dart';
 import '../recorder.dart';
 import 'corrections_tab.dart';
 import 'history_tab.dart';
+import 'phone_home.dart';
+import 'record_pill.dart';
 import 'settings_tab.dart';
 import 'theme.dart';
 
@@ -32,6 +34,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Timer? _poll;
   bool _a11yOn = true;
   int _tab = HomePage.initialTab;
+
+  /// Phone tabs: Home, Dictionary, Settings.
+  int _ntab = HomePage.initialTab;
 
   @override
   void initState() {
@@ -108,7 +113,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   static const _pages = [
     (Icons.history_rounded, 'History'),
-    (Icons.spellcheck_rounded, 'Corrections'),
+    (Icons.menu_book_rounded, 'Dictionary'),
     (Icons.tune_rounded, 'Settings'),
   ];
 
@@ -244,69 +249,156 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     ],
   );
 
-  /// Phone: header with the record button, page, bottom navigation.
-  Widget _narrow() => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
+  /// Phone, laid out like Wispr Flow: centred logo, home with stats and
+  /// the dictations by day, floating tab bar with the mic button next to it.
+  Widget _narrow() => Stack(
     children: [
-      Container(
-        padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
-        decoration: const BoxDecoration(
-          border: Border(bottom: BorderSide(color: Palette.line)),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            const _Logo(),
-            const SizedBox(width: 10),
-            ValueListenableBuilder<ApiFailure?>(
-              valueListenable: Pipeline.instance.blocked,
-              builder: (_, f, _) => _StatusDot(blocked: f),
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            height: 56,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            decoration: const BoxDecoration(
+              border: Border(bottom: BorderSide(color: Palette.line)),
             ),
-            const Spacer(),
-            _recordButton(),
-          ],
-        ),
-      ),
-      Padding(padding: const EdgeInsets.only(top: 10), child: _banners()),
-      Expanded(child: _page()),
-      Container(
-        decoration: const BoxDecoration(
-          color: Palette.surface,
-          border: Border(top: BorderSide(color: Palette.line)),
-        ),
-        child: Row(
-          children: [
-            for (var i = 0; i < _pages.length; i++)
-              Expanded(
-                child: InkWell(
-                  onTap: () => setState(() => _tab = i),
-                  child: SizedBox(
-                    height: 56,
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          _pages[i].$1,
-                          size: 20,
-                          color: i == _tab ? Palette.accent : Palette.muted,
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          _pages[i].$2,
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: i == _tab ? Palette.ink : Palette.muted,
-                          ),
-                        ),
-                      ],
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                const SizedBox(width: 72),
+                const Expanded(child: Center(child: _Logo())),
+                SizedBox(
+                  width: 72,
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: ValueListenableBuilder<ApiFailure?>(
+                      valueListenable: Pipeline.instance.blocked,
+                      builder: (_, f, _) => _StatusDot(blocked: f),
                     ),
                   ),
                 ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: switch (_ntab) {
+              0 => PhoneHome(items: _items, onCopy: _copy, header: _banners()),
+              1 => const CorrectionsTab(),
+              _ => const SettingsTab(),
+            },
+          ),
+        ],
+      ),
+      Positioned(
+        left: 16,
+        right: 16,
+        bottom: 16,
+        child: Dictation.instance.state != DictationState.idle
+            ? RecordPill(onTap: _toggle, height: 60)
+            : Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: Container(
+                      height: 60,
+                      padding: const EdgeInsets.all(5),
+                      decoration: BoxDecoration(
+                        color: Palette.raised,
+                        borderRadius: BorderRadius.circular(30),
+                        border: Border.all(color: Palette.line),
+                        boxShadow: const [
+                          BoxShadow(color: Color(0x99000000), blurRadius: 24),
+                        ],
+                      ),
+                      child: Row(
+                        children: [
+                          for (final (i, icon, label) in const [
+                            (0, Icons.home_rounded, 'Home'),
+                            (1, Icons.menu_book_rounded, 'Dictionary'),
+                            (2, Icons.tune_rounded, 'Settings'),
+                          ])
+                            Expanded(
+                              child: _BottomItem(
+                                icon: icon,
+                                label: label,
+                                selected: i == _ntab,
+                                onTap: () => setState(() => _ntab = i),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  _MicFab(onTap: _toggle),
+                ],
               ),
-          ],
-        ),
       ),
     ],
+  );
+}
+
+class _MicFab extends StatelessWidget {
+  const _MicFab({required this.onTap});
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Palette.accent,
+    shape: const CircleBorder(),
+    elevation: 6,
+    shadowColor: const Color(0x99000000),
+    child: InkWell(
+      customBorder: const CircleBorder(),
+      onTap: onTap,
+      child: const SizedBox(
+        width: 60,
+        height: 60,
+        child: Icon(Icons.mic_rounded, size: 28, color: Palette.onAccent),
+      ),
+    ),
+  );
+}
+
+class _BottomItem extends StatelessWidget {
+  const _BottomItem({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) => Material(
+    color: selected ? const Color(0xFF242424) : Colors.transparent,
+    borderRadius: BorderRadius.circular(25),
+    child: InkWell(
+      borderRadius: BorderRadius.circular(25),
+      onTap: onTap,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(
+            icon,
+            size: 20,
+            color: selected ? Palette.accent : Palette.muted,
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+              color: selected ? Palette.ink : Palette.muted,
+            ),
+          ),
+        ],
+      ),
+    ),
   );
 }
 
