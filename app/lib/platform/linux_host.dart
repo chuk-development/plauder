@@ -165,6 +165,11 @@ class LinuxHost {
     }
   }
 
+  /// Without an explicit type, wl-copy guesses one and offered a broken MIME
+  /// type here (KWin, wl-clipboard 2.2.1): wl-paste could read it, but no app
+  /// found a text type, so Ctrl+V pasted nothing (2026-12-03).
+  static const _wlType = ['--type', 'text/plain;charset=utf-8'];
+
   static bool get _wayland =>
       (Platform.environment['XDG_SESSION_TYPE'] ?? '') == 'wayland';
 
@@ -192,7 +197,7 @@ class LinuxHost {
       await _run('xdotool', ['key', '--delay', '50', 'shift+Insert']);
       return;
     }
-    await _pipe('wl-copy', [], text);
+    await _pipe('wl-copy', _wlType, text);
     await Future<void>.delayed(const Duration(milliseconds: 80));
     plog('clipboard set (${text.length} chars)');
     var keys = 'ctrl+v';
@@ -250,7 +255,7 @@ class LinuxHost {
 
   static Future<void> copy(String text) async {
     if (_wayland) {
-      await _pipe('wl-copy', [], text);
+      await _pipe('wl-copy', _wlType, text);
     } else {
       await _pipe('xclip', ['-selection', 'clipboard', '-i'], text);
     }
