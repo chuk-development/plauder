@@ -81,11 +81,11 @@ class ChukApi {
     } on ApiException {
       rethrow;
     } on TimeoutException {
-      throw ApiException(ApiFailure.retry, 'Zeitüberschreitung');
+      throw ApiException(ApiFailure.retry, 'Timed out');
     } on SocketException catch (e) {
-      throw ApiException(ApiFailure.retry, 'Kein Netz: ${e.message}');
+      throw ApiException(ApiFailure.retry, 'No network: ${e.message}');
     } on http.ClientException catch (e) {
-      throw ApiException(ApiFailure.retry, 'Verbindung: ${e.message}');
+      throw ApiException(ApiFailure.retry, 'Connection: ${e.message}');
     } on HandshakeException catch (e) {
       throw ApiException(ApiFailure.retry, 'TLS: ${e.message}');
     }

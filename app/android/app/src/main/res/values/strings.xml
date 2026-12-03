@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="a11y_summary">Diktieren in jedem Textfeld</string>
-    <string name="a11y_description">Plauder zeigt neben dem aktiven Textfeld eine kleine Mikrofon-Blase. Tippen, sprechen, nochmal tippen: der Text steht im Feld. Plauder liest nur, welches Feld aktiv ist. Diktate bleiben auf dem Gerät.</string>
+    <string name="a11y_summary">Dictate into any text field</string>
+    <string name="a11y_description">Plauder shows a small microphone bubble next to the active text field. Tap it, speak, tap again: the text is in the field. Plauder only reads which field is active. Your dictations stay on this device.</string>
 </resources>

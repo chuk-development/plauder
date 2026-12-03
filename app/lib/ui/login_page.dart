@@ -24,9 +24,7 @@ class _LoginPageState extends State<LoginPage> {
     try {
       await Auth.instance.signIn(_email.text.trim(), _pw.text);
     } on AuthError catch (e) {
-      _error = e.network
-          ? 'Kein Netz. Versuche es gleich noch einmal.'
-          : e.message;
+      _error = e.network ? 'No network. Try again in a moment.' : e.message;
     } catch (e) {
       _error = '$e';
     }
@@ -35,64 +33,96 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   Widget build(BuildContext context) {
-    final p = Palette.of(context);
     return Scaffold(
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(28),
+            padding: const EdgeInsets.all(24),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 380),
+              constraints: const BoxConstraints(maxWidth: 360),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text('Plauder', style: display(context, size: 48)),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Sprich, und der Text steht da. Deine Diktate bleiben auf '
-                    'diesem Gerät.',
-                    style: TextStyle(color: p.muted, fontSize: 15, height: 1.4),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: const Color(0x222DD4BF),
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                        child: const Icon(
+                          Icons.mic_rounded,
+                          size: 20,
+                          color: Palette.accent,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      const Text(
+                        'Plauder',
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 32),
+                  const SizedBox(height: 10),
+                  const Text(
+                    'Speak, and the text is there. Your dictations stay on this device.',
+                    style: TextStyle(
+                      color: Palette.muted,
+                      fontSize: 14,
+                      height: 1.4,
+                    ),
+                  ),
+                  const SizedBox(height: 24),
                   if (!supabaseConfigured)
-                    Text(
-                      'Build ohne SUPABASE_URL / SUPABASE_ANON_KEY. '
-                      'Siehe app/README.md.',
-                      style: TextStyle(color: p.danger),
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 12),
+                      child: Text(
+                        'This build has no SUPABASE_URL / SUPABASE_ANON_KEY. See app/README.md.',
+                        style: TextStyle(color: Palette.danger),
+                      ),
                     ),
                   TextField(
                     controller: _email,
                     keyboardType: TextInputType.emailAddress,
                     autofillHints: const [AutofillHints.email],
                     decoration: const InputDecoration(
-                      hintText: 'E-Mail (chuk.chat-Konto)',
+                      hintText: 'Email (chuk.chat account)',
                     ),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 10),
                   TextField(
                     controller: _pw,
                     obscureText: true,
                     autofillHints: const [AutofillHints.password],
                     onSubmitted: (_) => _login(),
-                    decoration: const InputDecoration(hintText: 'Passwort'),
+                    decoration: const InputDecoration(hintText: 'Password'),
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 16),
                   FilledButton(
                     onPressed: _busy || !supabaseConfigured ? null : _login,
                     child: _busy
-                        ? SizedBox(
-                            width: 20,
-                            height: 20,
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              color: p.bg,
+                              color: Palette.onAccent,
                             ),
                           )
-                        : const Text('Anmelden'),
+                        : const Text('Sign in'),
                   ),
                   if (_error != null) ...[
-                    const SizedBox(height: 14),
-                    Text(_error!, style: TextStyle(color: p.danger)),
+                    const SizedBox(height: 12),
+                    Text(
+                      _error!,
+                      style: const TextStyle(color: Palette.danger),
+                    ),
                   ],
                 ],
               ),

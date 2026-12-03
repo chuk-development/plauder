@@ -2,6 +2,7 @@
 
 #include <flutter_linux/flutter_linux.h>
 
+#include <stdlib.h>
 #include <string.h>
 
 #ifdef HAVE_LAYER_SHELL
@@ -22,6 +23,7 @@ struct _MyApplication {
   GtkWindow* window;
   gboolean overlay;
   FlMethodChannel* window_channel;
+  FlView* view;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -44,9 +46,6 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
 // No layer shell (X11, or a compositor without it): place the pill at the
 // bottom centre of the monitor under the pointer.
 static void place_overlay(MyApplication* self) {
-#ifdef HAVE_LAYER_SHELL
-  if (gtk_layer_is_supported()) return;
-#endif
   GdkDisplay* display = gdk_display_get_default();
   GdkSeat* seat = gdk_display_get_default_seat(display);
   int px = 0, py = 0;
@@ -63,8 +62,37 @@ static void window_method_cb(FlMethodChannel* channel, FlMethodCall* call,
   MyApplication* self = MY_APPLICATION(user_data);
   const gchar* method = fl_method_call_get_name(call);
   if (strcmp(method, "show") == 0) {
-    // Never gtk_widget_show/hide here, see first_frame_cb.
-    place_overlay(self);
+    // Never gtk_widget_show/hide or re-create the surface here: after that
+    // Flutter's frames no longer reach the screen (2026-12-03). The pill is
+    // a plain window that only moves. Returns the target top-left corner
+    // (bottom centre of the monitor under x/y); Dart moves the window there
+    // through KWin (kdotool), since a Wayland client cannot place itself.
+    FlValue* args = fl_method_call_get_args(call);
+    GdkDisplay* display = gdk_display_get_default();
+    GdkMonitor* mon = nullptr;
+    if (args != nullptr && fl_value_get_type(args) == FL_VALUE_TYPE_MAP) {
+      FlValue* x = fl_value_lookup_string(args, "x");
+      FlValue* y = fl_value_lookup_string(args, "y");
+      if (x != nullptr && y != nullptr) {
+        mon = gdk_display_get_monitor_at_point(display, fl_value_get_int(x),
+                                               fl_value_get_int(y));
+      }
+    }
+    if (mon == nullptr) {
+      place_overlay(self);
+      fl_method_call_respond_success(call, nullptr, nullptr);
+      return;
+    }
+    GdkRectangle area;
+    gdk_monitor_get_workarea(mon, &area);
+    int tx = area.x + (area.width - kOverlayWidth) / 2;
+    int ty = area.y + area.height - kOverlayHeight - kOverlayBottomMargin;
+    gtk_window_move(self->window, tx, ty);  // X11; ignored on Wayland
+    g_autoptr(FlValue) res = fl_value_new_map();
+    fl_value_set_string_take(res, "x", fl_value_new_int(tx));
+    fl_value_set_string_take(res, "y", fl_value_new_int(ty));
+    fl_method_call_respond_success(call, res, nullptr);
+    return;
   } else if (strcmp(method, "hide") == 0) {
     // Nothing: Dart draws an empty, transparent frame.
   } else {
@@ -103,7 +131,10 @@ static void setup_overlay(GtkWindow* window) {
   gtk_widget_set_app_paintable(GTK_WIDGET(window), TRUE);
 
 #ifdef HAVE_LAYER_SHELL
-  if (gtk_layer_is_supported()) {
+  // Layer shell only on request: a layer surface cannot change monitors
+  // without being re-created, and after that Flutter draws nothing.
+  const char* ls = getenv("PLAUDER_LAYER_SHELL");
+  if (ls != nullptr && ls[0] == '1' && gtk_layer_is_supported()) {
     gtk_layer_init_for_window(window);
     gtk_layer_set_namespace(window, "plauder");
     gtk_layer_set_layer(window, GTK_LAYER_SHELL_LAYER_OVERLAY);
@@ -140,13 +171,15 @@ static void my_application_activate(GApplication* application) {
   // gtk_header_bar_set_show_close_button(header_bar, TRUE);
   // gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
 
-  gtk_window_set_title(window, "Plauder");
+  // The overlay's title is what the KWin and Kiri rules match on.
+  gtk_window_set_title(window, self->overlay ? "plauder-pill" : "Plauder");
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(
       project, self->dart_entrypoint_arguments);
 
   FlView* view = fl_view_new(project);
+  self->view = view;
   GdkRGBA background_color;
   // Background defaults to black, override it here if necessary, e.g. #00000000
   // for transparent.

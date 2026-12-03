@@ -206,7 +206,7 @@ class PlauderAccessibilityService : AccessibilityService() {
                     override fun error(code: String, msg: String?, d: Any?) {
                         MicService.stop(this@PlauderAccessibilityService)
                         v.state = BubbleView.State.IDLE
-                        toast(msg ?: "Aufnahme ging nicht")
+                        toast(msg ?: "Could not record")
                     }
                     override fun notImplemented() {
                         v.state = BubbleView.State.IDLE
@@ -231,7 +231,7 @@ class PlauderAccessibilityService : AccessibilityService() {
                     override fun error(code: String, msg: String?, d: Any?) {
                         MicService.stop(this@PlauderAccessibilityService)
                         v.state = BubbleView.State.IDLE
-                        toast(msg ?: "Fehler")
+                        toast(msg ?: "Error")
                     }
                     override fun notImplemented() {
                         MicService.stop(this@PlauderAccessibilityService)
@@ -255,23 +255,23 @@ class PlauderAccessibilityService : AccessibilityService() {
                     }
                     map?.get("blocked") == "auth" -> {
                         v.state = BubbleView.State.SAVED
-                        toast("Gespeichert. Bitte in Plauder anmelden.")
+                        toast("Saved. Please sign in to Plauder.")
                     }
                     map?.get("blocked") == "payment" -> {
                         v.state = BubbleView.State.SAVED
-                        toast("Gespeichert. Kein Guthaben auf dem chuk.chat-Konto.")
+                        toast("Saved. No credits on your chuk.chat account.")
                     }
                     else -> {
                         // Saved locally, the queue sends it when the network
                         // is back. Never lost.
                         v.state = BubbleView.State.SAVED
-                        toast("Gespeichert. Wird gesendet, sobald Netz da ist.")
+                        toast("Saved. Sends when you are online.")
                     }
                 }
             }
             override fun error(code: String, msg: String?, d: Any?) {
                 v.state = BubbleView.State.IDLE
-                toast(msg ?: "Fehler")
+                toast(msg ?: "Error")
             }
             override fun notImplemented() {
                 v.state = BubbleView.State.IDLE
@@ -292,7 +292,7 @@ class PlauderAccessibilityService : AccessibilityService() {
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText("Plauder", raw))
         if (node?.performAction(AccessibilityNodeInfo.ACTION_PASTE) != true) {
-            toast("Text liegt in der Zwischenablage")
+            toast("Text is on the clipboard")
         }
     }
 

@@ -22,12 +22,12 @@ class MicService : Service() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (nm.getNotificationChannel(CHANNEL) == null) {
             nm.createNotificationChannel(
-                NotificationChannel(CHANNEL, "Aufnahme", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(CHANNEL, "Recording", NotificationManager.IMPORTANCE_LOW)
             )
         }
         val n = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Plauder hört zu")
+            .setContentTitle("Plauder is listening")
             .setOngoing(true)
             .build()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

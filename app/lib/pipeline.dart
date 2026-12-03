@@ -23,12 +23,17 @@ class Pipeline {
   static Pipeline? _i;
   static Pipeline get instance => _i!;
 
-  static Pipeline start(LocalDb db, {ChukApi? api}) {
+  /// [worker] false: this process never sends anything (Linux `plauder ui`;
+  /// the service does it). [kick] then calls [onKick] instead.
+  static Pipeline start(LocalDb db, {ChukApi? api, bool worker = true}) {
     if (_i != null) return _i!;
-    final p = _i = Pipeline._(db, api ?? ChukApi());
+    final p = _i = Pipeline._(db, api ?? ChukApi())..worker = worker;
     p.kick();
     return p;
   }
+
+  bool worker = true;
+  void Function()? onKick;
 
   /// A second, non-singleton instance for tests.
   @visibleForTesting
@@ -120,6 +125,10 @@ class Pipeline {
 
   /// Runs the queue. Safe to call often; only one run at a time.
   void kick({bool resetBackoff = false}) {
+    if (!worker) {
+      onKick?.call();
+      return;
+    }
     if (resetBackoff) {
       blocked.value = null;
       db.db
@@ -177,7 +186,9 @@ class Pipeline {
     }
     // Short steps: a clip is a few KB, and the network often comes back
     // within seconds. Network changes (Android) also kick the queue.
-    const steps = [3, 10, 20, 40, 60, 120];
+    // A clip is a few KB: try again soon. The network is usually back within
+    // seconds, and every key press kicks the queue as well.
+    const steps = [2, 5, 10, 15];
     final wait = steps[r.attempts.clamp(0, steps.length - 1)];
     await db.update(r.id, {
       'attempts': r.attempts + 1,
@@ -191,7 +202,7 @@ class Pipeline {
     final t = await db.nextRetryAt();
     if (t == null) return;
     final ms = t - DateTime.now().millisecondsSinceEpoch;
-    _timer = Timer(Duration(milliseconds: ms.clamp(1000, 120000)), kick);
+    _timer = Timer(Duration(milliseconds: ms.clamp(1000, 15000)), kick);
   }
 
   Future<void> _process(Recording r, Settings s) async {
@@ -202,7 +213,7 @@ class Pipeline {
     if (r.status == RecStatus.queued || raw == null) {
       final file = File(r.audioPath ?? '');
       if (!await file.exists()) {
-        throw ApiException(ApiFailure.fatal, 'Audiodatei fehlt');
+        throw ApiException(ApiFailure.fatal, 'Audio file is missing');
       }
       final sw = Stopwatch()..start();
       raw = stripCreditHallucination(

@@ -117,11 +117,11 @@ class Auth {
           )
           .timeout(const Duration(seconds: 20));
     } on TimeoutException {
-      throw AuthError('Zeitüberschreitung', network: true);
+      throw AuthError('Timed out', network: true);
     } on SocketException catch (e) {
-      throw AuthError('Kein Netz: ${e.message}', network: true);
+      throw AuthError('No network: ${e.message}', network: true);
     } on http.ClientException catch (e) {
-      throw AuthError('Verbindung: ${e.message}', network: true);
+      throw AuthError('Connection: ${e.message}', network: true);
     }
     final j = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
     if (res.statusCode >= 500 || res.statusCode == 429) {
@@ -132,7 +132,7 @@ class Auth {
         (j['error_description'] ??
                 j['msg'] ??
                 j['message'] ??
-                'Fehler ${res.statusCode}')
+                'Error ${res.statusCode}')
             .toString(),
       );
     }
@@ -150,7 +150,7 @@ class Auth {
     await _prefs.reload();
     _readStored();
     final s = session.value;
-    if (s == null) throw AuthError('Nicht angemeldet');
+    if (s == null) throw AuthError('Not signed in');
     if (!s.expiresSoon) return s.accessToken;
     _refreshing ??= _refresh(s).whenComplete(() => _refreshing = null);
     return (await _refreshing!).accessToken;

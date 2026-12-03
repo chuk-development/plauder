@@ -1,127 +1,116 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Look taken from Wispr Flow: warm paper, ink, serif display type
-/// (EB Garamond), clean sans for the UI (Figtree), one soft lilac accent.
+/// Dark look of the old Plauder app (Tauri, src/): near-black background,
+/// thin grey borders, one teal accent.
 class Palette {
-  const Palette({
-    required this.bg,
-    required this.surface,
-    required this.ink,
-    required this.muted,
-    required this.line,
-    required this.accent,
-    required this.accentInk,
-    required this.danger,
-  });
-  final Color bg, surface, ink, muted, line, accent, accentInk, danger;
-
-  static const light = Palette(
-    bg: Color(0xFFFAF8F3),
-    surface: Color(0xFFFFFFFF),
-    ink: Color(0xFF1B1A17),
-    muted: Color(0xFF77736A),
-    line: Color(0xFFE9E5DB),
-    accent: Color(0xFFE6DDFB),
-    accentInk: Color(0xFF5B45A8),
-    danger: Color(0xFFB4412F),
-  );
-
-  static const dark = Palette(
-    bg: Color(0xFF151412),
-    surface: Color(0xFF1E1D1A),
-    ink: Color(0xFFF2EFE7),
-    muted: Color(0xFF9C978C),
-    line: Color(0xFF2E2C28),
-    accent: Color(0xFF3A3152),
-    accentInk: Color(0xFFCBB9FF),
-    danger: Color(0xFFE07A66),
-  );
-
-  static Palette of(BuildContext c) =>
-      Theme.of(c).brightness == Brightness.dark ? dark : light;
+  const Palette._();
+  static const bg = Color(0xFF0A0A0A);
+  static const surface = Color(0xFF111111);
+  static const raised = Color(0xFF171717);
+  static const line = Color(0xFF262626);
+  static const ink = Color(0xFFEDEDED);
+  static const muted = Color(0xFF8B8B8B);
+  static const faint = Color(0xFF5C5C5C);
+  static const accent = Color(0xFF2DD4BF);
+  static const onAccent = Color(0xFF042F2E);
+  static const danger = Color(0xFFF87171);
+  static const dangerBg = Color(0x33EF4444);
+  static const added = Color(0xFF5EEAD4);
+  static const addedBg = Color(0x33134E4A);
+  static const warn = Color(0xFFF59E0B);
 }
 
-ThemeData buildTheme(Brightness b) {
-  final p = b == Brightness.dark ? Palette.dark : Palette.light;
+ThemeData buildTheme() {
   final base = ThemeData(
     useMaterial3: true,
-    brightness: b,
+    brightness: Brightness.dark,
     fontFamily: 'Figtree',
-    scaffoldBackgroundColor: p.bg,
-    colorScheme: ColorScheme.fromSeed(
-      seedColor: p.accentInk,
-      brightness: b,
-      surface: p.bg,
-      onSurface: p.ink,
-      primary: p.ink,
-      onPrimary: p.bg,
-      secondary: p.accentInk,
-      error: p.danger,
+    scaffoldBackgroundColor: Palette.bg,
+    colorScheme: const ColorScheme.dark(
+      surface: Palette.bg,
+      onSurface: Palette.ink,
+      primary: Palette.accent,
+      onPrimary: Palette.onAccent,
+      secondary: Palette.accent,
+      error: Palette.danger,
     ),
-    dividerColor: p.line,
+    dividerColor: Palette.line,
     splashFactory: InkRipple.splashFactory,
   );
+  final border = OutlineInputBorder(
+    borderRadius: BorderRadius.circular(10),
+    borderSide: const BorderSide(color: Palette.line),
+  );
   return base.copyWith(
-    textTheme: base.textTheme.apply(bodyColor: p.ink, displayColor: p.ink),
-    appBarTheme: AppBarTheme(
-      backgroundColor: p.bg,
-      foregroundColor: p.ink,
-      elevation: 0,
-      scrolledUnderElevation: 0,
-      centerTitle: false,
+    textTheme: base.textTheme.apply(
+      bodyColor: Palette.ink,
+      displayColor: Palette.ink,
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: p.surface,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: p.line),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: p.line),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: p.ink, width: 1.2),
+      fillColor: Palette.surface,
+      isDense: true,
+      hintStyle: const TextStyle(color: Palette.faint),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      border: border,
+      enabledBorder: border,
+      focusedBorder: border.copyWith(
+        borderSide: const BorderSide(color: Palette.accent),
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        backgroundColor: p.ink,
-        foregroundColor: p.bg,
-        minimumSize: const Size(0, 48),
-        shape: const StadiumBorder(),
+        backgroundColor: Palette.accent,
+        foregroundColor: Palette.onAccent,
+        minimumSize: const Size(0, 38),
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         textStyle: const TextStyle(
           fontFamily: 'Figtree',
           fontWeight: FontWeight.w600,
-          fontSize: 15,
+          fontSize: 13,
         ),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        foregroundColor: p.ink,
-        side: BorderSide(color: p.line),
-        minimumSize: const Size(0, 44),
-        shape: const StadiumBorder(),
+        foregroundColor: Palette.ink,
+        backgroundColor: Palette.raised,
+        side: const BorderSide(color: Palette.line),
+        minimumSize: const Size(0, 38),
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        textStyle: const TextStyle(fontFamily: 'Figtree', fontSize: 13),
       ),
     ),
-    snackBarTheme: SnackBarThemeData(
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith(
+        (s) =>
+            s.contains(WidgetState.selected) ? Palette.onAccent : Palette.muted,
+      ),
+      trackColor: WidgetStateProperty.resolveWith(
+        (s) =>
+            s.contains(WidgetState.selected) ? Palette.accent : Palette.raised,
+      ),
+    ),
+    snackBarTheme: const SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
-      backgroundColor: p.ink,
-      contentTextStyle: TextStyle(color: p.bg, fontFamily: 'Figtree'),
+      backgroundColor: Palette.raised,
+      contentTextStyle: TextStyle(color: Palette.ink, fontFamily: 'Figtree'),
     ),
   );
 }
 
-/// Serif display style ("Flow" headline look).
-TextStyle display(BuildContext c, {double size = 34}) => TextStyle(
-  fontFamily: 'EBGaramond',
-  fontSize: size,
-  height: 1.1,
-  fontWeight: FontWeight.w400,
-  color: Palette.of(c).ink,
-  letterSpacing: -0.3,
+/// Small uppercase section label ("WHISPER (RAW)").
+const labelStyle = TextStyle(
+  color: Palette.muted,
+  fontSize: 11,
+  fontWeight: FontWeight.w600,
+  letterSpacing: 0.6,
+);
+
+BoxDecoration card({Color color = Palette.surface}) => BoxDecoration(
+  color: color,
+  borderRadius: BorderRadius.circular(12),
+  border: Border.all(color: Palette.line),
 );

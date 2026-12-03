@@ -60,12 +60,13 @@ class _OverlayAppState extends State<OverlayApp> {
         _tick = Timer.periodic(const Duration(milliseconds: 500), (_) {
           if (mounted) setState(() {});
         });
-        _window.invokeMethod('show');
+        _showAtCursor();
       case OverlayStatus.busy:
         _stopMeter();
         _window.invokeMethod('show');
       case OverlayStatus.saved:
       case OverlayStatus.copied:
+      case OverlayStatus.sentLate:
       case OverlayStatus.error:
         _stopMeter();
         _window.invokeMethod('show');
@@ -76,6 +77,18 @@ class _OverlayAppState extends State<OverlayApp> {
         _stopMeter();
         _window.invokeMethod('hide');
     }
+  }
+
+  /// Moves the pill to the monitor under the mouse. Wayland apps cannot see
+  /// the pointer outside their own windows, KWin can: `kdotool`.
+  Future<void> _showAtCursor() async {
+    final pos = await LinuxHost.cursorPosition();
+    final res = await _window.invokeMethod<Map<Object?, Object?>>(
+      'show',
+      pos == null ? null : {'x': pos.$1, 'y': pos.$2},
+    );
+    final x = res?['x'], y = res?['y'];
+    if (x is int && y is int) await LinuxHost.movePill(x, y);
   }
 
   void _stopMeter() {
@@ -129,13 +142,15 @@ class _OverlayAppState extends State<OverlayApp> {
           ],
         );
       case OverlayStatus.busy:
-        content = const _Label(text: 'Schreibe', busy: true, color: fg);
+        content = const _Label(text: 'Writing', busy: true, color: fg);
       case OverlayStatus.saved:
-        content = const _Label(text: 'Gespeichert, sendet später', color: fg);
+        content = const _Label(text: 'Saved, sends when online', color: fg);
       case OverlayStatus.copied:
-        content = const _Label(text: 'In Zwischenablage', color: fg);
+        content = const _Label(text: 'Copied to clipboard', color: fg);
+      case OverlayStatus.sentLate:
+        content = const _Label(text: 'Saved dictation sent, copied', color: fg);
       case OverlayStatus.error:
-        content = _Label(text: LinuxHost.lastError ?? 'Fehler', color: fg);
+        content = _Label(text: LinuxHost.lastError ?? 'Error', color: fg);
       case OverlayStatus.hidden:
         content = const SizedBox();
     }

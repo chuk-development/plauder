@@ -36,7 +36,7 @@ class Dictation {
   Future<void> start() async {
     if (_current == DictationState.recording) return;
     if (!await _rec.hasPermission()) {
-      throw StateError('Kein Mikrofon-Zugriff');
+      throw StateError('No microphone access');
     }
     final dir = await LocalDb.audioDir();
     // Default FLAC: lossless (checked: decoded PCM is bit-identical to the

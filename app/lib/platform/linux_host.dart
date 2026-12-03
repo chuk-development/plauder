@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
 import '../api.dart';
+import '../db.dart';
 import '../pipeline.dart';
 import '../recorder.dart';
 
@@ -14,7 +15,7 @@ import '../recorder.dart';
 ///
 /// The window manager binds a key to `plauder toggle`. That second process
 /// only writes "toggle" to the socket of the running app and exits.
-enum OverlayStatus { hidden, recording, busy, saved, copied, error }
+enum OverlayStatus { hidden, recording, busy, saved, copied, sentLate, error }
 
 /// One line in the journal (`journalctl --user -u plauder`). Never the
 /// dictated text itself, only lengths and exit codes.
@@ -29,12 +30,17 @@ class LinuxHost {
   );
   static String? lastError;
 
+  /// Test hook: `start-at X Y` on the socket acts as if the mouse were there.
+  static (int, int)? cursorOverride;
+
   static void _fail(Object e) {
     lastError = '$e'.replaceFirst('Bad state: ', '');
     status.value = OverlayStatus.error;
   }
 
   static Future<void> startRecording() async {
+    // A key press means "I am here": send what is still waiting.
+    Pipeline.instance.kick(resetBackoff: true);
     try {
       await Dictation.instance.start();
       status.value = OverlayStatus.recording;
@@ -110,16 +116,50 @@ class LinuxHost {
         if (d.state == DictationState.idle) await startRecording();
       case 'stop':
         await stopAndPaste();
+      case final c when c.startsWith('start-at '):
+        final p = c.split(' ');
+        if (p.length == 3 && d.state == DictationState.idle) {
+          cursorOverride = (int.parse(p[1]), int.parse(p[2]));
+          await startRecording();
+        }
+      case 'kick':
+        Pipeline.instance.kick(resetBackoff: true);
       case 'cancel':
         await d.cancel();
         status.value = OverlayStatus.hidden;
     }
   }
 
+  /// Rows a key press is waiting for right now (pasted live).
+  static final Set<int> _live = {};
+  static final Set<int> _announced = {};
+
+  /// A dictation that was saved offline and finished later: put it on the
+  /// clipboard and say so. Never typed into a window (the cursor moved on).
+  static void watchLateResults() {
+    Pipeline.instance.changes.listen((id) async {
+      if (_live.contains(id) || _announced.contains(id)) return;
+      final r = await Pipeline.instance.db.get(id);
+      if (r == null || r.status != RecStatus.done || r.attempts == 0) return;
+      if (DateTime.now().difference(r.createdAt) > const Duration(hours: 12)) {
+        return;
+      }
+      _announced.add(id);
+      plog('row $id finished late, ${r.text.length} chars, copied');
+      await copy(r.text);
+      if (Dictation.instance.state != DictationState.recording) {
+        status.value = OverlayStatus.sentLate;
+      }
+    });
+  }
+
   static Future<void> stopAndPaste() async {
     final d = Dictation.instance;
+    int? liveId;
     try {
       final id = await d.stop();
+      liveId = id;
+      if (id != null) _live.add(id);
       if (id == null) {
         status.value = OverlayStatus.hidden;
         return;
@@ -143,8 +183,8 @@ class LinuxHost {
       if (r == null && blocked != null) {
         _fail(
           blocked == ApiFailure.payment
-              ? 'Kein Guthaben, Diktat gespeichert'
-              : 'Bitte anmelden: plauder ui',
+              ? 'No credits, dictation saved'
+              : 'Please sign in: plauder ui',
         );
         return;
       }
@@ -162,6 +202,13 @@ class LinuxHost {
       plog('stop failed: $e');
       d.done();
       _fail(e);
+    } finally {
+      // Not pasted live (offline/slow): a later finish is announced instead.
+      if (liveId != null) {
+        final r = await Pipeline.instance.db.get(liveId);
+        if (r?.status == RecStatus.done) _announced.add(liveId);
+        _live.remove(liveId);
+      }
     }
   }
 
@@ -231,6 +278,37 @@ class LinuxHost {
                 'ctrl',
               ],
       );
+    }
+  }
+
+  /// Global pointer position from KWin, or null.
+  static Future<(int, int)?> cursorPosition() async {
+    final o = cursorOverride;
+    if (o != null) {
+      cursorOverride = null;
+      return o;
+    }
+    final out = await _run(_kdotool(), ['getmouselocation']);
+    final m = RegExp(r'x:(-?\d+) y:(-?\d+)').firstMatch(out ?? '');
+    if (m == null) return null;
+    return (int.parse(m.group(1)!), int.parse(m.group(2)!));
+  }
+
+  static (int, int)? _pillAt;
+
+  /// Moves the overlay window (title `plauder-pill`) through KWin. Only when
+  /// the target changed: one KWin script run costs ~100 ms.
+  static Future<void> movePill(int x, int y) async {
+    if (!_wayland || _pillAt == (x, y)) return;
+    final id = (await _run(_kdotool(), [
+      'search',
+      '--name',
+      r'^plauder-pill$',
+    ]))?.trim().split('\n').first;
+    if (id == null || id.isEmpty) return;
+    if (await _run(_kdotool(), ['windowmove', id, '$x', '$y']) != null) {
+      _pillAt = (x, y);
+      plog('pill moved to $x,$y');
     }
   }
 
