@@ -50,14 +50,11 @@ class _HistoryTabState extends State<HistoryTab> {
               r.createdAt.day == now.day,
         )
         .length;
-    final flagged = all
-        .where((r) => detectAnomaly(r.whisperOutput, r.llmOutput) != null)
-        .length;
     final pending = all.where((r) => r.pending).length;
     final words = all.fold<int>(0, (s, r) => s + _words(r.text));
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+      padding: const EdgeInsets.fromLTRB(24, 16, 24, 40),
       children: [
         Wrap(
           spacing: 8,
@@ -66,11 +63,6 @@ class _HistoryTabState extends State<HistoryTab> {
             _Stat('${all.length}', 'RECORDINGS'),
             _Stat(_thousands(words), 'WORDS TOTAL'),
             _Stat('$today', 'TODAY'),
-            _Stat(
-              '$flagged',
-              'FLAGGED',
-              color: flagged > 0 ? Palette.warn : null,
-            ),
             if (pending > 0)
               _Stat('$pending', 'WAITING', color: Palette.accent),
           ],
@@ -186,7 +178,6 @@ class _CardState extends State<_Card> {
   @override
   Widget build(BuildContext context) {
     final r = widget.r;
-    final anomaly = detectAnomaly(r.whisperOutput, r.llmOutput);
     final raw = r.whisperOutput ?? '';
     final clean = r.llmOutput ?? '';
     final pct = clean.isEmpty || raw.isEmpty ? null : diffPercent(raw, clean);
@@ -206,13 +197,7 @@ class _CardState extends State<_Card> {
     }
 
     return Container(
-      decoration: card().copyWith(
-        border: Border.all(
-          color: anomaly != null && !widget.open
-              ? const Color(0x66F59E0B)
-              : Palette.line,
-        ),
-      ),
+      decoration: card(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -276,14 +261,6 @@ class _CardState extends State<_Card> {
                                   ),
                                 ),
                               ],
-                              if (anomaly != null) ...[
-                                const SizedBox(width: 8),
-                                const Icon(
-                                  Icons.warning_amber_rounded,
-                                  size: 14,
-                                  color: Palette.warn,
-                                ),
-                              ],
                             ],
                           ),
                         ],
@@ -309,7 +286,7 @@ class _CardState extends State<_Card> {
               ),
             ),
           ),
-          if (widget.open) _details(r, raw, clean, pct, anomaly),
+          if (widget.open) _details(r, raw, clean, pct),
         ],
       ),
     );
@@ -349,13 +326,7 @@ class _CardState extends State<_Card> {
     child: child,
   );
 
-  Widget _details(
-    Recording r,
-    String raw,
-    String clean,
-    int? pct,
-    Anomaly? anomaly,
-  ) {
+  Widget _details(Recording r, String raw, String clean, int? pct) {
     final secs = ((r.audioDurationMs ?? 0) / 1000).toStringAsFixed(1);
     final hasAudio = r.audioPath != null && File(r.audioPath!).existsSync();
     return Container(
@@ -395,13 +366,6 @@ class _CardState extends State<_Card> {
                 ),
             ],
           ),
-          if (anomaly != null) ...[
-            const SizedBox(height: 6),
-            Text(
-              anomalyLabel(anomaly),
-              style: const TextStyle(color: Palette.warn, fontSize: 12),
-            ),
-          ],
           if (raw.isNotEmpty) ...[
             const SizedBox(height: 10),
             const Text('WHISPER (RAW)', style: labelStyle),

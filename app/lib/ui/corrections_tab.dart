@@ -39,7 +39,7 @@ class _CorrectionsTabState extends State<CorrectionsTab> {
   @override
   Widget build(BuildContext context) {
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+      padding: const EdgeInsets.fromLTRB(24, 16, 24, 40),
       children: [
         Container(
           padding: const EdgeInsets.all(14),

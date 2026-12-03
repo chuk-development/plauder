@@ -14,6 +14,7 @@ import 'ui/history_tab.dart';
 import 'ui/home_page.dart';
 import 'ui/login_page.dart';
 import 'ui/overlay.dart';
+import 'ui/select.dart';
 import 'ui/theme.dart';
 
 const _cliCommands = {'toggle', 'start', 'stop', 'cancel'};
@@ -41,6 +42,7 @@ Future<void> main(List<String> args) async {
   if (cmd == 'ui') {
     Pipeline.instance.onKick = () => LinuxHost.send('kick');
     HistoryTab.openFirst = args.contains('--open-first');
+    Select.openFirstOnStart = args.contains('--open-select');
     for (final a in args) {
       if (a.startsWith('--tab=')) {
         HomePage.initialTab = int.tryParse(a.substring(6)) ?? 0;

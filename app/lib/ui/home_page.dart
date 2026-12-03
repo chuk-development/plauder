@@ -106,136 +106,278 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ..showSnackBar(SnackBar(content: Text(m)));
   }
 
-  @override
-  Widget build(BuildContext context) {
+  static const _pages = [
+    (Icons.history_rounded, 'History'),
+    (Icons.spellcheck_rounded, 'Corrections'),
+    (Icons.tune_rounded, 'Settings'),
+  ];
+
+  Widget _recordButton({bool expand = false}) {
     final recording = Dictation.instance.state == DictationState.recording;
     final busy = Dictation.instance.state == DictationState.processing;
+    final b = FilledButton.icon(
+      onPressed: busy ? null : _toggle,
+      style: recording
+          ? FilledButton.styleFrom(
+              backgroundColor: Palette.danger,
+              foregroundColor: Palette.bg,
+            )
+          : null,
+      icon: Icon(recording ? Icons.stop_rounded : Icons.mic_rounded, size: 16),
+      label: Text(
+        busy
+            ? 'Writing…'
+            : recording
+            ? 'Stop'
+            : 'Record',
+      ),
+    );
+    return expand ? SizedBox(width: double.infinity, child: b) : b;
+  }
+
+  Widget _page() => switch (_tab) {
+    0 => HistoryTab(items: _items, onCopy: _copy),
+    1 => const CorrectionsTab(),
+    _ => const SettingsTab(),
+  };
+
+  Widget _banners() => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      if (Platform.isAndroid && !_a11yOn) _SetupBanner(onDone: _checkSetup),
+      ValueListenableBuilder<ApiFailure?>(
+        valueListenable: Pipeline.instance.blocked,
+        builder: (_, f, _) => f == null ? const SizedBox() : _BlockedBanner(f),
+      ),
+    ],
+  );
+
+  @override
+  Widget build(BuildContext context) {
     return Scaffold(
       body: SafeArea(
-        child: _Centered(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Container(
-                padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
-                decoration: const BoxDecoration(
-                  border: Border(bottom: BorderSide(color: Palette.line)),
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Container(
-                      width: 28,
-                      height: 28,
-                      decoration: BoxDecoration(
-                        color: const Color(0x222DD4BF),
-                        borderRadius: BorderRadius.circular(7),
-                      ),
-                      child: const Icon(
-                        Icons.mic_rounded,
-                        size: 16,
-                        color: Palette.accent,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    const Text(
-                      'Plauder',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    ValueListenableBuilder<ApiFailure?>(
-                      valueListenable: Pipeline.instance.blocked,
-                      builder: (_, f, _) => _StatusDot(blocked: f),
-                    ),
-                    const Spacer(),
-                    FilledButton.icon(
-                      onPressed: busy ? null : _toggle,
-                      style: recording
-                          ? FilledButton.styleFrom(
-                              backgroundColor: Palette.danger,
-                              foregroundColor: Palette.bg,
-                            )
-                          : null,
-                      icon: Icon(
-                        recording ? Icons.stop_rounded : Icons.mic_rounded,
-                        size: 16,
-                      ),
-                      label: Text(
-                        busy
-                            ? 'Writing…'
-                            : recording
-                            ? 'Stop'
-                            : 'Record',
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    IconButton(
-                      tooltip: 'Send waiting dictations',
-                      icon: const Icon(
-                        Icons.refresh_rounded,
-                        size: 20,
-                        color: Palette.muted,
-                      ),
-                      onPressed: () {
-                        Pipeline.instance.kick(resetBackoff: true);
-                        _refresh();
-                      },
-                    ),
-                  ],
-                ),
+        child: LayoutBuilder(
+          builder: (context, box) => box.maxWidth >= 720 ? _wide() : _narrow(),
+        ),
+      ),
+    );
+  }
+
+  /// Desktop: sidebar on the left, the page in the full remaining width.
+  Widget _wide() => Row(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Container(
+        width: 232,
+        decoration: const BoxDecoration(
+          color: Palette.surface,
+          border: Border(right: BorderSide(color: Palette.line)),
+        ),
+        padding: const EdgeInsets.fromLTRB(12, 16, 12, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(8, 0, 8, 20),
+              child: _Logo(),
+            ),
+            for (var i = 0; i < _pages.length; i++)
+              _NavItem(
+                icon: _pages[i].$1,
+                label: _pages[i].$2,
+                selected: i == _tab,
+                onTap: () => setState(() => _tab = i),
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    _Tabs(
-                      index: _tab,
-                      onChanged: (i) => setState(() => _tab = i),
-                      tabs: const [
-                        (Icons.history_rounded, 'History'),
-                        (Icons.spellcheck_rounded, 'Corrections'),
-                        (Icons.settings_outlined, 'Settings'),
+            const Spacer(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+              child: ValueListenableBuilder<ApiFailure?>(
+                valueListenable: Pipeline.instance.blocked,
+                builder: (_, f, _) => _StatusDot(blocked: f),
+              ),
+            ),
+            _recordButton(expand: true),
+          ],
+        ),
+      ),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              height: 64,
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              decoration: const BoxDecoration(
+                border: Border(bottom: BorderSide(color: Palette.line)),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Text(
+                    _pages[_tab].$2,
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    tooltip: 'Send waiting dictations',
+                    icon: const Icon(
+                      Icons.refresh_rounded,
+                      size: 20,
+                      color: Palette.muted,
+                    ),
+                    onPressed: () {
+                      Pipeline.instance.kick(resetBackoff: true);
+                      _refresh();
+                    },
+                  ),
+                ],
+              ),
+            ),
+            Padding(padding: const EdgeInsets.only(top: 12), child: _banners()),
+            Expanded(child: _page()),
+          ],
+        ),
+      ),
+    ],
+  );
+
+  /// Phone: header with the record button, page, bottom navigation.
+  Widget _narrow() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Container(
+        padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
+        decoration: const BoxDecoration(
+          border: Border(bottom: BorderSide(color: Palette.line)),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            const _Logo(),
+            const SizedBox(width: 10),
+            ValueListenableBuilder<ApiFailure?>(
+              valueListenable: Pipeline.instance.blocked,
+              builder: (_, f, _) => _StatusDot(blocked: f),
+            ),
+            const Spacer(),
+            _recordButton(),
+          ],
+        ),
+      ),
+      Padding(padding: const EdgeInsets.only(top: 10), child: _banners()),
+      Expanded(child: _page()),
+      Container(
+        decoration: const BoxDecoration(
+          color: Palette.surface,
+          border: Border(top: BorderSide(color: Palette.line)),
+        ),
+        child: Row(
+          children: [
+            for (var i = 0; i < _pages.length; i++)
+              Expanded(
+                child: InkWell(
+                  onTap: () => setState(() => _tab = i),
+                  child: SizedBox(
+                    height: 56,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          _pages[i].$1,
+                          size: 20,
+                          color: i == _tab ? Palette.accent : Palette.muted,
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          _pages[i].$2,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: i == _tab ? Palette.ink : Palette.muted,
+                          ),
+                        ),
                       ],
                     ),
-                  ],
+                  ),
                 ),
               ),
-              if (Platform.isAndroid && !_a11yOn)
-                _SetupBanner(onDone: _checkSetup),
-              ValueListenableBuilder<ApiFailure?>(
-                valueListenable: Pipeline.instance.blocked,
-                builder: (_, f, _) =>
-                    f == null ? const SizedBox() : _BlockedBanner(f),
+          ],
+        ),
+      ),
+    ],
+  );
+}
+
+class _Logo extends StatelessWidget {
+  const _Logo();
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.center,
+    children: [
+      Container(
+        width: 28,
+        height: 28,
+        decoration: BoxDecoration(
+          color: const Color(0x222DD4BF),
+          borderRadius: BorderRadius.circular(7),
+        ),
+        child: const Icon(Icons.mic_rounded, size: 16, color: Palette.accent),
+      ),
+      const SizedBox(width: 10),
+      const Text(
+        'Plauder',
+        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+      ),
+    ],
+  );
+}
+
+class _NavItem extends StatelessWidget {
+  const _NavItem({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 2),
+    child: Material(
+      color: selected ? Palette.raised : Colors.transparent,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: SizedBox(
+          height: 38,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              const SizedBox(width: 10),
+              Icon(
+                icon,
+                size: 18,
+                color: selected ? Palette.accent : Palette.muted,
               ),
-              Expanded(
-                child: switch (_tab) {
-                  0 => HistoryTab(items: _items, onCopy: _copy),
-                  1 => const CorrectionsTab(),
-                  _ => const SettingsTab(),
-                },
+              const SizedBox(width: 10),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                  color: selected ? Palette.ink : Palette.muted,
+                ),
               ),
             ],
           ),
         ),
       ),
-    );
-  }
-}
-
-/// One centred column, at most 880 px wide, on every screen size.
-class _Centered extends StatelessWidget {
-  const _Centered({required this.child});
-  final Widget child;
-  @override
-  Widget build(BuildContext context) => Align(
-    alignment: Alignment.topCenter,
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 880),
-      child: child,
     ),
   );
 }
@@ -265,62 +407,6 @@ class _StatusDot extends StatelessWidget {
       ],
     );
   }
-}
-
-class _Tabs extends StatelessWidget {
-  const _Tabs({
-    required this.index,
-    required this.onChanged,
-    required this.tabs,
-  });
-  final int index;
-  final ValueChanged<int> onChanged;
-  final List<(IconData, String)> tabs;
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(4),
-    decoration: BoxDecoration(
-      color: Palette.surface,
-      borderRadius: BorderRadius.circular(10),
-      border: Border.all(color: Palette.line),
-    ),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (var i = 0; i < tabs.length; i++)
-          InkWell(
-            borderRadius: BorderRadius.circular(7),
-            onTap: () => onChanged(i),
-            child: Container(
-              height: 32,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: BoxDecoration(
-                color: i == index ? Palette.raised : Colors.transparent,
-                borderRadius: BorderRadius.circular(7),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Icon(
-                    tabs[i].$1,
-                    size: 15,
-                    color: i == index ? Palette.ink : Palette.muted,
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    tabs[i].$2,
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: i == index ? Palette.ink : Palette.muted,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-      ],
-    ),
-  );
 }
 
 class _SetupBanner extends StatelessWidget {

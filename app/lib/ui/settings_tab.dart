@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../auth.dart';
 import '../config.dart';
 import '../settings.dart';
+import 'select.dart';
 import 'theme.dart';
 
 /// Settings in groups. Each row: title and one line of help on the left,
@@ -24,24 +25,30 @@ class _SettingsTabState extends State<SettingsTab> {
   Widget build(BuildContext context) {
     final user = Auth.instance.session.value;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
+      padding: const EdgeInsets.fromLTRB(24, 16, 24, 40),
       children: [
         _Group('Speech', [
           _Row(
             title: 'Language',
             help: 'Auto-detect also catches English; "mostly German" helps short clips.',
-            control: _Drop<String>(
+            control: Select<String>(
               value: s.language,
-              items: {for (final e in languageChoices.entries) e.key: e.value},
+              options: [
+                for (final e in languageChoices.entries)
+                  SelectOption(e.key, e.value),
+              ],
               onChanged: (v) => setState(() => s.language = v),
             ),
           ),
           _Row(
             title: 'Transcription model',
             help: _detail(transcriptionModels, s.whisperModel),
-            control: _Drop<String>(
+            control: Select<String>(
               value: s.whisperModel,
-              items: {for (final m in transcriptionModels) m.id: m.label},
+              options: [
+                for (final m in transcriptionModels)
+                  SelectOption(m.id, m.label, m.detail),
+              ],
               onChanged: (v) => setState(() => s.whisperModel = v),
             ),
           ),
@@ -73,9 +80,12 @@ class _SettingsTabState extends State<SettingsTab> {
             _Row(
               title: 'Cleanup model',
               help: _detail(cleanupModels, s.cleanupModel),
-              control: _Drop<String>(
+              control: Select<String>(
                 value: s.cleanupModel,
-                items: {for (final m in cleanupModels) m.id: m.label},
+                options: [
+                  for (final m in cleanupModels)
+                    SelectOption(m.id, m.label, m.detail),
+                ],
                 onChanged: (v) => setState(() => s.cleanupModel = v),
               ),
             ),
@@ -260,43 +270,5 @@ class _Row extends StatelessWidget {
         ),
       );
     },
-  );
-}
-
-/// Compact dropdown with fixed width, so all controls line up.
-class _Drop<T> extends StatelessWidget {
-  const _Drop({
-    required this.value,
-    required this.items,
-    required this.onChanged,
-  });
-  final T value;
-  final Map<T, String> items;
-  final ValueChanged<T> onChanged;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: 240,
-    child: DropdownButtonFormField<T>(
-      initialValue: value,
-      isExpanded: true,
-      dropdownColor: Palette.raised,
-      borderRadius: BorderRadius.circular(10),
-      style: const TextStyle(
-        fontSize: 13,
-        color: Palette.ink,
-        fontFamily: 'Figtree',
-      ),
-      items: [
-        for (final e in items.entries)
-          DropdownMenuItem(
-            value: e.key,
-            child: Text(e.value, overflow: TextOverflow.ellipsis),
-          ),
-      ],
-      onChanged: (v) {
-        if (v != null) onChanged(v);
-      },
-    ),
   );
 }
