@@ -74,11 +74,17 @@ class LinuxHost {
       0,
     );
     _server!.listen((client) {
+      // One command per connection. Close right after the first line, else
+      // a client that waits for EOF (nc) hangs, and the keybind with it.
       client
           .cast<List<int>>()
           .transform(utf8.decoder)
           .transform(const LineSplitter())
-          .listen((line) => _handle(line.trim()));
+          .take(1)
+          .listen((line) {
+            client.destroy();
+            _handle(line.trim());
+          }, onError: (_) => client.destroy());
     });
   }
 

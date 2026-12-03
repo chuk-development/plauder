@@ -1,0 +1,46 @@
+#!/bin/sh
+# Global hotkey (Meta+R): start or stop a dictation in the running Plauder
+# service. Installed as ~/.local/bin/plauder-toggle by tool/install-linux.sh.
+#
+# `plauder toggle` works too, but boots a whole Flutter engine just to send
+# one word. This writes it straight to the service socket (~5 ms).
+#
+# Key autorepeat can fire the hotkey many times. A trigger less than
+# DEBOUNCE_MS after the previous one is ignored; each ignored trigger
+# refreshes the stamp, so a held key counts as one press (as sprecho-toggle).
+#
+# Service not running: start it, wait for the socket, then send. The service
+# also starts a recording on its own when it was launched by `toggle`, so the
+# first press after a crash is never lost.
+DEBOUNCE_MS=${PLAUDER_DEBOUNCE_MS:-700}
+CMD=${1:-toggle}
+run="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+sock="$run/plauder.sock"
+stamp="$run/plauder-toggle.stamp"
+
+now=$(date +%s%3N)
+last=$(cat "$stamp" 2>/dev/null || echo 0)
+echo "$now" > "$stamp"
+if [ $((now - last)) -lt "$DEBOUNCE_MS" ]; then
+    exit 0
+fi
+
+send() {
+    printf '%s\n' "$CMD" | timeout 2 nc -N -U "$sock" 2>/dev/null
+}
+
+if [ -S "$sock" ] && send; then
+    exit 0
+fi
+
+systemctl --user start plauder.service
+i=0
+while [ $i -lt 50 ]; do
+    if [ -S "$sock" ] && send; then
+        exit 0
+    fi
+    sleep 0.1
+    i=$((i + 1))
+done
+notify-send -a Plauder "Plauder" "Dienst startet nicht: journalctl --user -u plauder" 2>/dev/null
+exit 1
