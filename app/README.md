@@ -44,6 +44,22 @@ $B ui         # Verlauf, Korrekturen, Einstellungen, Login
 - SQLite kommt vom System (`libsqlite3.so.0`, in den Runner gelinkt), nicht gebündelt.
   Tests darum mit `tool/build.sh test` (preloadet die Lib).
 
+### Auf diesem PC (KDE Plasma, Stand 2026-12-03)
+
+- Installieren/aktualisieren: `tool/install-linux.sh` (baut, kopiert nach `~/.local/opt/plauder`,
+  User-Unit `plauder.service`, `plauder.desktop` für `plauder ui`).
+- Meta+R = `~/.local/bin/plauder-toggle` (Quelle: `~/git/niri-config/config.kdl` Mod+R, daraus
+  generiert niri2kiri `~/.local/share/applications/kiri-bind-Meta_2b_R.desktop`).
+- Falle: KDE (kglobalaccel in KWin) merkt sich den Befehl einer Bind-Datei bis zum nächsten Login.
+  Nach einer Änderung ohne Abmelden: `qdbus org.kde.kglobalaccel /kglobalaccel
+  org.kde.KGlobalAccel.unregister kiri-bind-Meta_2b_R.desktop _launch`, dann `kbuildsycoca6` mit der
+  Umgebung von `kwin_wayland`. Prüfen: `qdbus --literal org.kde.kglobalaccel
+  /component/kiri_bind_Meta_2b_R_desktop org.kde.kglobalaccel.Component.allShortcutInfos`.
+- Supabase-Werte in `defines.json` stammen aus dem gebauten chuk_chat-Client (öffentlicher
+  Publishable-Key, Projekt `xooposctxswumvgtyqlg`; das zweite Projekt im Client ist chukdoo).
+- Sprecho sagte "geht nicht", weil das Abo abgelaufen ist (`no_active_plan` in
+  `~/.local/share/Sprecho/logs/sprecho.log`).
+
 ## Android
 
 So wie Wispr Flow (APK 2.8.8 untersucht): **keine eigene Tastatur**, sondern ein

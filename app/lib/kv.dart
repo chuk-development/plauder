@@ -42,7 +42,20 @@ class Kv {
   String? getString(String k) => _data[k] as String?;
   bool? getBool(String k) => _data[k] as bool?;
 
-  Future<void> set(String k, Object? v) async {
+  Future<void> _writing = Future.value();
+  int _seq = 0;
+
+  /// Writes are serialized: the settings page sets several keys at once,
+  /// and parallel writes to one temp file left a corrupt prefs.json
+  /// (2026-12-03). The temp name is unique per process and write, so the
+  /// other engine (Android service) never shares it either.
+  Future<void> set(String k, Object? v) {
+    final next = _writing.then((_) => _set(k, v));
+    _writing = next.catchError((_) {});
+    return next;
+  }
+
+  Future<void> _set(String k, Object? v) async {
     // The other engine may have written since; merge onto its state.
     await reload();
     if (v == null) {
@@ -51,7 +64,7 @@ class Kv {
       _data[k] = v;
     }
     // Write to a temp file and rename: never a half-written prefs file.
-    final tmp = File('${_file.path}.tmp');
+    final tmp = File('${_file.path}.$pid.${_seq++}.tmp');
     await tmp.writeAsString(jsonEncode(_data), flush: true);
     await tmp.rename(_file.path);
   }
