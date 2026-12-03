@@ -57,6 +57,10 @@ $B ui         # Verlauf, Korrekturen, Einstellungen, Login
   /component/kiri_bind_Meta_2b_R_desktop org.kde.kglobalaccel.Component.allShortcutInfos`.
 - Supabase-Werte in `defines.json` stammen aus dem gebauten chuk_chat-Client (öffentlicher
   Publishable-Key, Projekt `xooposctxswumvgtyqlg`; das zweite Projekt im Client ist chukdoo).
+- Falle unsichtbare Fenster: ohne `EGL_PLATFORM=wayland` (fehlt unter systemd und beim Start aus dem
+  KDE-Menü) zeichnete Flutter auf NVIDIA nichts, Pille und `plauder ui` blieben unsichtbar.
+  `linux/runner/main.cc` setzt die Variable jetzt selbst. Die Pille erscheint auf dem Monitor, auf
+  dem KWin gerade den Fokus hat.
 - Falle Zwischenablage: `wl-copy` ohne `--type` bot unter KWin einen kaputten MIME-Typ an.
   `wl-paste` las ihn, aber keine App fand Text, Ctrl+V fügte nichts ein. Darum immer
   `--type 'text/plain;charset=utf-8'`. `ydotool` 0.1.8 (mit `ydotoold`) liefert Tasten korrekt,
