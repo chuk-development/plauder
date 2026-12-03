@@ -85,11 +85,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   Future<void> _copy(String text) async {
-    if (Platform.isLinux) {
-      await LinuxHost.copy(text);
-    } else {
-      await AndroidBridge.copy(text);
-    }
+    // Flutter's own clipboard first (the focused GTK window sets it, always
+    // allowed). On Linux also wl-copy/xclip, so it survives closing the app.
+    await AndroidBridge.copy(text);
+    if (Platform.isLinux) await LinuxHost.copy(text);
     _snack('Kopiert');
   }
 

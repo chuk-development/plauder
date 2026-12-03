@@ -65,6 +65,7 @@ class _OverlayAppState extends State<OverlayApp> {
         _stopMeter();
         _window.invokeMethod('show');
       case OverlayStatus.saved:
+      case OverlayStatus.copied:
       case OverlayStatus.error:
         _stopMeter();
         _window.invokeMethod('show');
@@ -131,6 +132,8 @@ class _OverlayAppState extends State<OverlayApp> {
         content = const _Label(text: 'Schreibe', busy: true, color: fg);
       case OverlayStatus.saved:
         content = const _Label(text: 'Gespeichert, sendet später', color: fg);
+      case OverlayStatus.copied:
+        content = const _Label(text: 'In Zwischenablage', color: fg);
       case OverlayStatus.error:
         content = _Label(text: LinuxHost.lastError ?? 'Fehler', color: fg);
       case OverlayStatus.hidden:

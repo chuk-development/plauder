@@ -14,7 +14,7 @@ import '../recorder.dart';
 ///
 /// The window manager binds a key to `plauder toggle`. That second process
 /// only writes "toggle" to the socket of the running app and exits.
-enum OverlayStatus { hidden, recording, busy, saved, error }
+enum OverlayStatus { hidden, recording, busy, saved, copied, error }
 
 /// One line in the journal (`journalctl --user -u plauder`). Never the
 /// dictated text itself, only lengths and exit codes.
@@ -202,6 +202,11 @@ class LinuxHost {
     ]);
     if (cls != null && _terminals.contains(cls.trim())) keys = 'ctrl+shift+v';
     plog('active window ${cls?.trim()}, keys $keys');
+    if (cls?.trim() == 'dev.chuk.plauder') {
+      // Our own window has no text field: Ctrl+V would go nowhere.
+      status.value = OverlayStatus.copied;
+      return;
+    }
     if (await _run('ydotool', ['key', '--delay', '30', keys]) == null) {
       // No ydotool: wlroots compositors have the protocol for wtype.
       await _run(
