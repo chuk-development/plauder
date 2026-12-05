@@ -36,10 +36,29 @@ $B ui         # Verlauf, Korrekturen, Einstellungen, Login
 ```
 
 - Overlay: Fenster genau so groß wie die Pille (208x44), kein Rand drumherum.
-  Wayland: Layer-Shell (`gtk-layer-shell`, unten mittig, nimmt nie Fokus).
-  X11: Fenster vom Typ Notification, ohne Fokus, unten mittig.
-- Einfügen: X11 `xclip` + `xdotool` Shift+Insert. Wayland/KWin: `wl-copy` + `ydotool`
-  (braucht `ydotoold`), Terminals bekommen Ctrl+Shift+V (Klasse per `kdotool`).
+  Wayland außer KDE (dwl, sway, Hyprland, niri, river …): Layer-Shell (`gtk-layer-shell`,
+  unten mittig auf dem Monitor mit Fokus, nimmt nie Fokus, wird nie gekachelt).
+  KDE: normales Fenster, KWin schiebt es per `kdotool` auf den Monitor unter der Maus.
+  `PLAUDER_LAYER_SHELL=1`/`0` erzwingt an/aus. X11: Fenster vom Typ Notification, ohne Fokus.
+- Einfügen, überall gleich: Text in Zwischenablage **und** Primary-Auswahl, dann Shift+Insert.
+  GTK, Qt, Chromium/Electron, Firefox fügen bei Shift+Insert die Zwischenablage ein, Alacritty,
+  foot, kitty, Ghostty die Primary-Auswahl; beide haben denselben Text. So muss Plauder nicht
+  wissen, welches Fenster den Fokus hat (das kann unter Wayland kein Client).
+  Tasten: `ydotool` (uinput, braucht `ydotoold`, geht auf jedem Compositor), sonst `wtype`.
+  X11: `xclip` + `xdotool`. Nur KDE: alter Weg, Klasse per `kdotool`, Terminals Ctrl+Shift+V.
+
+### dwl (seit 2026-12-05 sein Desktop)
+
+- Taste: `bind super+r spawn ~/.local/bin/plauder-toggle` in `~/git/dwl-rice/dwlrc`.
+  Dienst-Start: `exec systemctl --user start plauder.service` dort (dwl erreicht
+  `graphical-session.target` nicht, der Dienst startet sonst erst beim ersten Tastendruck).
+- Falle: `kdotool` bricht außerhalb von Plasma ab („Unsupported KDE version“). Vorher hing
+  daran die Terminal-Erkennung (Ctrl+V statt Ctrl+Shift+V in Alacritty = nichts eingefügt)
+  und die Pille war ein normales Fenster, das dwl kachelte.
+- Test ohne echten Bildschirm: headless dwl (siehe `~/git/dwl-rice/CLAUDE.md`), Alacritty +
+  `wtype -M shift -k Insert -m shift` fügt ein. GTK-Felder nehmen von `wtype` keine
+  Tastenkürzel an (auch Ctrl+V nicht, Problem von wtypes eigener Keymap); `ydotool` sendet
+  echte Tastencodes (geprüft: `KEY_INSERT` 110 am `ydotoold virtual device`).
 - Aufnahme über `ffmpeg` (Paket `record_linux`).
 - SQLite kommt vom System (`libsqlite3.so.0`, in den Runner gelinkt), nicht gebündelt.
   Tests darum mit `tool/build.sh test` (preloadet die Lib).

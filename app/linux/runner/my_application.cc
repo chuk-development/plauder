@@ -131,10 +131,19 @@ static void setup_overlay(GtkWindow* window) {
   gtk_widget_set_app_paintable(GTK_WIDGET(window), TRUE);
 
 #ifdef HAVE_LAYER_SHELL
-  // Layer shell only on request: a layer surface cannot change monitors
-  // without being re-created, and after that Flutter draws nothing.
+  // Layer shell on every compositor that has it (dwl, sway, Hyprland, niri,
+  // river, ...): the compositor puts the pill bottom centre on the focused
+  // monitor, never tiles it, never gives it focus. A plain window there
+  // gets tiled like any other window.
+  // Not on KDE: a layer surface cannot change monitors without being
+  // re-created, and after that Flutter draws nothing; KWin moves a plain
+  // window to the monitor under the mouse instead (kdotool).
+  // PLAUDER_LAYER_SHELL=1 forces it on, =0 off.
   const char* ls = getenv("PLAUDER_LAYER_SHELL");
-  if (ls != nullptr && ls[0] == '1' && gtk_layer_is_supported()) {
+  const char* desk = getenv("XDG_CURRENT_DESKTOP");
+  gboolean kde = desk != nullptr && strstr(desk, "KDE") != nullptr;
+  gboolean want = ls != nullptr ? ls[0] == '1' : !kde;
+  if (want && gtk_layer_is_supported()) {
     gtk_layer_init_for_window(window);
     gtk_layer_set_namespace(window, "plauder");
     gtk_layer_set_layer(window, GTK_LAYER_SHELL_LAYER_OVERLAY);

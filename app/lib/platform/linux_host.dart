@@ -230,12 +230,31 @@ class LinuxHost {
     'org.kde.konsole',
   };
 
+  /// KDE Plasma (KWin): kdotool can read the active window and the mouse
+  /// and move windows. Everywhere else (dwl, sway, Hyprland, niri, GNOME)
+  /// no client can do that, so the code below must not depend on it.
+  static bool get _kde =>
+      (Platform.environment['XDG_CURRENT_DESKTOP'] ?? '')
+          .toUpperCase()
+          .split(':')
+          .contains('KDE');
+
   /// Clipboard, then the paste key.
   ///
-  /// Wayland (KWin): no virtual-keyboard protocol for wtype, so ydotool
-  /// (uinput, needs ydotoold). Terminals take Ctrl+Shift+V, the active
-  /// window class comes from kdotool. Same as plasma-setup's
-  /// sprecho-paste-bridge-kde. X11: xclip + Shift+Insert (works in terminals).
+  /// KDE: the active window class comes from kdotool. Terminals take
+  /// Ctrl+Shift+V, the rest Ctrl+V (as plasma-setup's
+  /// sprecho-paste-bridge-kde).
+  ///
+  /// Every other Wayland desktop: a client cannot see which window has the
+  /// focus. So the text goes into the clipboard AND the primary selection,
+  /// and the key is Shift+Insert. GTK, Qt, Chromium/Electron and Firefox
+  /// paste the clipboard on Shift+Insert; Alacritty, foot, kitty and Ghostty
+  /// paste the primary selection. Both hold the same text, so one key works
+  /// in all of them. Same idea as the X11 path.
+  ///
+  /// Keys: ydotool (uinput, needs ydotoold, works on every compositor),
+  /// else wtype (virtual-keyboard protocol: wlroots compositors).
+  /// X11: xclip + xdotool Shift+Insert.
   static Future<void> paste(String text) async {
     if (!_wayland) {
       await _pipe('xclip', ['-selection', 'clipboard', '-i'], text);
@@ -245,8 +264,14 @@ class LinuxHost {
       return;
     }
     await _pipe('wl-copy', _wlType, text);
+    if (!_kde) await _pipe('wl-copy', ['--primary', ..._wlType], text);
     await Future<void>.delayed(const Duration(milliseconds: 80));
     plog('clipboard set (${text.length} chars)');
+    if (!_kde) {
+      plog('keys shift+insert');
+      await _keys('shift+insert', ['-M', 'shift', '-k', 'Insert', '-m', 'shift']);
+      return;
+    }
     var keys = 'ctrl+v';
     final cls = await _run(_kdotool(), [
       'getactivewindow',
@@ -259,26 +284,19 @@ class LinuxHost {
       status.value = OverlayStatus.copied;
       return;
     }
-    if (await _run('ydotool', ['key', '--delay', '30', keys]) == null) {
-      // No ydotool: wlroots compositors have the protocol for wtype.
-      await _run(
-        'wtype',
-        keys == 'ctrl+v'
-            ? ['-M', 'ctrl', '-k', 'v', '-m', 'ctrl']
-            : [
-                '-M',
-                'ctrl',
-                '-M',
-                'shift',
-                '-k',
-                'v',
-                '-m',
-                'shift',
-                '-m',
-                'ctrl',
-              ],
-      );
-    }
+    await _keys(
+      keys,
+      keys == 'ctrl+v'
+          ? ['-M', 'ctrl', '-k', 'v', '-m', 'ctrl']
+          : ['-M', 'ctrl', '-M', 'shift', '-k', 'v', '-m', 'shift', '-m', 'ctrl'],
+    );
+  }
+
+  /// One key combination: ydotool, else wtype with [wtypeArgs].
+  static Future<void> _keys(String ydo, List<String> wtypeArgs) async {
+    if (await _run('ydotool', ['key', '--delay', '30', ydo]) != null) return;
+    // No ydotool(d): wlroots compositors have the protocol for wtype.
+    await _run('wtype', wtypeArgs);
   }
 
   /// Global pointer position from KWin, or null.
@@ -288,6 +306,8 @@ class LinuxHost {
       cursorOverride = null;
       return o;
     }
+    // Elsewhere the layer-shell pill sits on the focused monitor by itself.
+    if (!_kde) return null;
     final out = await _run(_kdotool(), ['getmouselocation']);
     final m = RegExp(r'x:(-?\d+) y:(-?\d+)').firstMatch(out ?? '');
     if (m == null) return null;
@@ -299,7 +319,7 @@ class LinuxHost {
   /// Moves the overlay window (title `plauder-pill`) through KWin. Only when
   /// the target changed: one KWin script run costs ~100 ms.
   static Future<void> movePill(int x, int y) async {
-    if (!_wayland || _pillAt == (x, y)) return;
+    if (!_wayland || !_kde || _pillAt == (x, y)) return;
     final id = (await _run(_kdotool(), [
       'search',
       '--name',

@@ -21,7 +21,7 @@ Taste/Blase → Aufnahme (FLAC, verlustfrei) → SQLite (lokal, zuerst!)
   Zwischenablage gelegt, und die Pille sagt es.
 - Alle Diktate, Rohtexte und (zur Zeit) alle Audios bleiben auf dem Gerät.
 
-## Linux (dieser PC, KDE Plasma + Kiri)
+## Linux (dieser PC: dwl seit 2026-12-05, vorher KDE Plasma + Kiri)
 
 | Teil | Wo |
 |---|---|
@@ -64,9 +64,9 @@ anmelden, Mikrofon erlauben, Bedienungshilfe „Plauder“ einschalten.
 2. Pille auf dem Hochkant-Monitor DP-2 unsichtbar (KWin setzt sie richtig, sie
    wird dort nicht gezeichnet). DP-1 und HDMI gehen.
 3. Android: Einfügen mit echtem Login noch nicht getestet (nur Emulator ohne Login).
-4. Andere Linux-Desktops und Windows: Einfügen, Mausposition und Fensterregeln
-   sind auf KDE/KWin gebaut. Für GNOME/Sway/X11 und Windows braucht es eigene Wege.
-   Pakete (.deb/AppImage) fehlen noch.
+4. Linux außer KDE (seit 2026-12-05, getestet auf dwl): Layer-Shell-Pille und
+   Shift+Insert mit Zwischenablage + Primary, siehe `app/README.md`. GNOME (kein
+   Layer-Shell) ist ungetestet. Windows fehlt, Pakete (.deb/AppImage) fehlen noch.
 5. Wortschatz-Lerner aus `voice-input.sh` ist nicht portiert, alter Verlauf
    (`history.db`) nicht importiert.
 6. Lokales Ersatzmodell (whisper.cpp ohne Netz): Idee, nicht gebaut.
