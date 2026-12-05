@@ -1,7 +1,12 @@
 package dev.chuk.plauder
 
+import android.Manifest
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import android.text.TextUtils
 import io.flutter.embedding.android.FlutterActivity
@@ -19,6 +24,16 @@ class MainActivity : FlutterActivity() {
                         startActivity(
                             Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                        result.success(null)
+                    }
+                    "setupState" -> result.success(setupState())
+                    "openAppInfo" -> {
+                        startActivity(
+                            Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.fromParts("package", packageName, null)
+                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         )
                         result.success(null)
                     }
@@ -53,5 +68,31 @@ class MainActivity : FlutterActivity() {
             if (ComponentName.unflattenFromString(s) == me) return true
         }
         return false
+    }
+
+    /**
+     * What the setup guide shows. `restricted`: Android 13+ blocks the
+     * accessibility switch for apps that did not come from an app store
+     * (APK from the browser). We cannot read that block directly, so: true
+     * when the app came from no store.
+     */
+    private fun setupState(): Map<String, Any> {
+        val installer = runCatching {
+            if (Build.VERSION.SDK_INT >= 30) {
+                packageManager.getInstallSourceInfo(packageName).installingPackageName
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getInstallerPackageName(packageName)
+            }
+        }.getOrNull()
+        val stores = setOf("com.android.vending", "org.fdroid.fdroid", "com.aurora.store")
+        val pm = getSystemService(POWER_SERVICE) as PowerManager
+        return mapOf(
+            "accessibility" to accessibilityEnabled(),
+            "microphone" to (checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED),
+            "restricted" to (Build.VERSION.SDK_INT >= 33 && installer !in stores),
+            "battery" to pm.isIgnoringBatteryOptimizations(packageName),
+        )
     }
 }

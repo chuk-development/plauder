@@ -7,6 +7,7 @@ import '../config.dart';
 import '../platform/android_bridge.dart';
 import '../settings.dart';
 import 'select.dart';
+import 'setup_guide.dart';
 import 'theme.dart';
 
 /// Settings in groups. Each row: title and one line of help on the left,
@@ -143,6 +144,14 @@ class _SettingsTabState extends State<SettingsTab> {
         ]),
         if (Platform.isAndroid)
           _Group('Bubble', [
+            _Row(
+              title: 'Setup guide',
+              help: 'Permissions step by step, and help when the bubble does not work.',
+              control: OutlinedButton(
+                onPressed: () => SetupGuidePage.open(context),
+                child: const Text('Open guide'),
+              ),
+            ),
             _Row(
               title: 'Size',
               help: 'Or pinch the bubble with two fingers.',

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
 import '../db.dart';
+import '../kv.dart';
 import '../pipeline.dart';
 import '../platform/android_bridge.dart';
 import '../platform/linux_host.dart';
@@ -14,6 +15,7 @@ import 'history_tab.dart';
 import 'phone_home.dart';
 import 'record_pill.dart';
 import 'settings_tab.dart';
+import 'setup_guide.dart';
 import 'theme.dart';
 
 /// Main window, laid out like the old Plauder app: header with the record
@@ -63,6 +65,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (!Platform.isAndroid) return;
     final on = await AndroidBridge.accessibilityEnabled();
     if (mounted) setState(() => _a11yOn = on);
+    // First start without the service: open the guide one time by itself.
+    if (!on && mounted && Kv.instance.getBool('setupGuideShown') != true) {
+      await Kv.instance.set('setupGuideShown', true);
+      if (mounted) await SetupGuidePage.open(context);
+    }
   }
 
   Future<void> _refresh() async {
@@ -528,11 +535,10 @@ class _SetupBanner extends StatelessWidget {
         const SizedBox(height: 10),
         FilledButton(
           onPressed: () async {
-            await Dictation.instance.hasPermission();
-            await AndroidBridge.openAccessibilitySettings();
+            await SetupGuidePage.open(context);
             onDone();
           },
-          child: const Text('Open accessibility settings'),
+          child: const Text('Set up'),
         ),
       ],
     ),

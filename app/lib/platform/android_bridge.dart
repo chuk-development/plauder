@@ -19,6 +19,15 @@ class AndroidBridge {
   static Future<bool> accessibilityEnabled() async =>
       await app.invokeMethod<bool>('accessibilityEnabled') ?? false;
 
+  /// For the setup guide: accessibility, microphone, restricted (APK not
+  /// from a store, Android 13+), battery (no battery optimization).
+  static Future<Map<String, bool>> setupState() async {
+    final m = await app.invokeMapMethod<String, bool>('setupState');
+    return m ?? const {};
+  }
+
+  static Future<void> openAppInfo() => app.invokeMethod('openAppInfo');
+
   static Future<void> openAccessibilitySettings() =>
       app.invokeMethod('openAccessibilitySettings');
 
