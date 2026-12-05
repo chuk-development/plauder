@@ -1,4 +1,4 @@
-# Plauder: Stand und Übergabe (2026-12-03)
+# Plauder: Stand und Übergabe (2026-12-05)
 
 Grund für die App: `docs/WARUM.md`. Technik: `app/README.md` (mit allen Fallen).
 
@@ -26,13 +26,27 @@ Taste/Blase → Aufnahme (FLAC, verlustfrei) → SQLite (lokal, zuerst!)
 | Teil | Wo |
 |---|---|
 | App | `~/.local/opt/plauder/` (`app/tool/install-linux.sh` baut + installiert) |
-| Dienst | `plauder.service` (User): Pille, Socket, Tray-Icon, Warteschlange |
-| Meta+R | `~/.local/bin/plauder-toggle` (Quelle `~/git/niri-config/config.kdl`) |
-| Fenster | `plauder ui` (History, Corrections, Settings), KDE-Menü „Plauder“ |
+| Dienst | `plauder.service` (User): Pille, Socket, Tray-Icon, Warteschlange; Start per `exec` in `~/git/dwl-rice/dwlrc` |
+| Super+R | `~/.local/bin/plauder-toggle` (C-Client aus `app/linux/toggle/`), Bind in `dwlrc` |
+| Fenster | `plauder ui` (History, Corrections, Settings), Launcher-Eintrag „Plauder“ |
 | Daten | `~/.local/share/plauder/plauder.db`, `prefs.json`, `audio/` |
-| Log | `journalctl --user -u plauder \| grep plauder` (jeder Schritt) |
+| Log | `journalctl --user -u plauder \| grep plauder` (jeder Schritt mit Zeiten) |
+| Test | `app/tool/dwl-test.sh` (headless dwl + eigene Instanz, nie die echte Sitzung) |
 
-Fixes an diesem PC, die nicht im Plauder-Repo stehen:
+Linux-Teil neu geschrieben am 2026-12-05 (Details und Fallen: `app/README.md`):
+- Pille unter dwl/wlroots als Layer-Shell-Fläche, nur gemappt, solange sie etwas
+  zeigt (kein Fokus, nicht gekachelt, jeder Tag, Monitor mit Fokus). Die alte
+  Falle „Pille nur einmal sichtbar“ ist gelöst (Flutter-Subsurface nach Remap).
+- Einfügen unter wlroots: Zwischenablage + Primary, dann Shift+Insert per ydotool
+  (live geprüft: GTK-Feld, Alacritty, foot). wtype nur ohne ydotoold.
+- Eigene Aufnahme (`parecord` + `ffmpeg`) statt `record` auf Linux, C-Hotkey-Client
+  mit Antwort (nie doppelt gesendet), Entprellung im Dienst, TLS-Verbindung und
+  Token werden beim Start der Aufnahme vorgewärmt.
+- Messung (live): Taste bis Mikrofon läuft 33 -> 21 ms. Text da bis eingefügt
+  ~100 ms (Terminals unter dwl gar nicht) -> ~30 ms. Der Rest nach dem Stopp
+  (1,5–3 s) sind Whisper und LLM auf dem Server.
+
+Fixes an diesem PC aus der KDE-Zeit (nicht im Repo):
 - `~/.local/bin/xdg-mime` → `~/git/plasma-setup/xdg-mime-kde6` (sonst bietet
   `wl-copy` einen kaputten Typ an, Ctrl+V fügt nichts ein, betraf alle Programme).
 - Kiri-Regeln in `~/.config/kwinrc` `[Script-kiri]`: `plauder-pill`, `plauder`,
@@ -61,8 +75,8 @@ anmelden, Mikrofon erlauben, Bedienungshilfe „Plauder“ einschalten.
    allem von Whisper. Plan: Du tippst für einige gespeicherte Clips den echten
    Wortlaut, dann vergleichen wir Whisper Large v3 / Turbo, mit und ohne LLM.
    Bis dahin bleibt „Keep audio“ an.
-2. Pille auf dem Hochkant-Monitor DP-2 unsichtbar (KWin setzt sie richtig, sie
-   wird dort nicht gezeichnet). DP-1 und HDMI gehen.
+2. KDE: Pille auf dem Hochkant-Monitor DP-2 war unsichtbar. Vermutlich dieselbe
+   Ursache wie die leere Pille nach Remap (`app/README.md`), unter KDE nicht geprüft.
 3. Android: Einfügen mit echtem Login noch nicht getestet (nur Emulator ohne Login).
 4. Linux außer KDE (seit 2026-12-05, getestet auf dwl): Layer-Shell-Pille und
    Shift+Insert mit Zwischenablage + Primary, siehe `app/README.md`. GNOME (kein

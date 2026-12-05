@@ -36,34 +36,68 @@ $B ui         # Verlauf, Korrekturen, Einstellungen, Login
 ```
 
 - Overlay: Fenster genau so groß wie die Pille (208x44), kein Rand drumherum.
-  Wayland außer KDE (dwl, sway, Hyprland, niri, river …): Layer-Shell (`gtk-layer-shell`,
-  unten mittig auf dem Monitor mit Fokus, nimmt nie Fokus, wird nie gekachelt).
-  KDE: normales Fenster, KWin schiebt es per `kdotool` auf den Monitor unter der Maus.
-  `PLAUDER_LAYER_SHELL=1`/`0` erzwingt an/aus. X11: Fenster vom Typ Notification, ohne Fokus.
-- Einfügen, überall gleich: Text in Zwischenablage **und** Primary-Auswahl, dann Shift+Insert.
-  GTK, Qt, Chromium/Electron, Firefox fügen bei Shift+Insert die Zwischenablage ein, Alacritty,
-  foot, kitty, Ghostty die Primary-Auswahl; beide haben denselben Text. So muss Plauder nicht
-  wissen, welches Fenster den Fokus hat (das kann unter Wayland kein Client).
-  Tasten: `ydotool` (uinput, braucht `ydotoold`, geht auf jedem Compositor), sonst `wtype`.
-  X11: `xclip` + `xdotool`. Nur KDE: alter Weg, Klasse per `kdotool`, Terminals Ctrl+Shift+V.
-
-### dwl (seit 2026-12-05 sein Desktop)
-
-- Taste: `bind super+r spawn ~/.local/bin/plauder-toggle` in `~/git/dwl-rice/dwlrc`.
-  Dienst-Start: `exec systemctl --user start plauder.service` dort (dwl erreicht
-  `graphical-session.target` nicht, der Dienst startet sonst erst beim ersten Tastendruck).
-- Falle: `kdotool` bricht außerhalb von Plasma ab („Unsupported KDE version“). Vorher hing
-  daran die Terminal-Erkennung (Ctrl+V statt Ctrl+Shift+V in Alacritty = nichts eingefügt)
-  und die Pille war ein normales Fenster, das dwl kachelte.
-- Test ohne echten Bildschirm: headless dwl (siehe `~/git/dwl-rice/CLAUDE.md`), Alacritty +
-  `wtype -M shift -k Insert -m shift` fügt ein. GTK-Felder nehmen von `wtype` keine
-  Tastenkürzel an (auch Ctrl+V nicht, Problem von wtypes eigener Keymap); `ydotool` sendet
-  echte Tastencodes (geprüft: `KEY_INSERT` 110 am `ydotoold virtual device`).
-- Aufnahme über `ffmpeg` (Paket `record_linux`).
+  wlroots (dwl, sway, Hyprland ...): Layer-Shell-Fläche (`gtk-layer-shell`, Ebene
+  overlay, unten mittig, nimmt nie Fokus, Klicks gehen durch). Sie wird nur beim
+  Anzeigen gemappt; der Compositor legt sie auf den Monitor mit dem Fokus.
+  KWin: normales Fenster, das Dart per `kdotool` zur Maus schiebt (KWin-Regeln).
+  X11: Fenster vom Typ Notification, ohne Fokus, unten mittig.
+  `PLAUDER_LAYER_SHELL=0/1` erzwingt den Weg, `PLAUDER_PILL_REMAP=0` lässt die
+  Layer-Fläche dauerhaft gemappt.
+- Einfügen (`lib/platform/linux_desktop.dart`, Desktop aus `XDG_CURRENT_DESKTOP`,
+  `PLAUDER_DESKTOP` erzwingt ihn):
+  - wlroots/andere Wayland: Text per `wl-copy` in Zwischenablage UND Primary, dann
+    Shift+Insert per `ydotool` (braucht `ydotoold`), sonst `wtype`. Shift+Insert geht
+    überall: GTK/Qt/Chromium/Firefox/Flutter nehmen die Zwischenablage, Terminals
+    (foot, Alacritty, kitty) die Primary-Auswahl mit demselben Text. Der fokussierte
+    App-Name ist unter wlroots nicht abfragbar, darum kein Ctrl+V/Ctrl+Shift+V.
+  - KWin: `wl-copy` + `ydotool` Ctrl+V, Terminals Ctrl+Shift+V (Klasse per `kdotool`).
+  - X11: `xclip` + `xdotool` Shift+Insert.
+- Aufnahme Linux: eigenes `lib/platform/linux_capture.dart` (`parecord` -> Pegel in
+  Dart -> `ffmpeg` FLAC/Opus), nicht das `record`-Paket (Android nutzt es weiter).
+- Hotkey-Client: `linux/toggle/plauder-toggle.c` (wird beim Installieren mit `cc`
+  gebaut, Fallback Shellskript `linux/plauder-toggle`). Socket-Protokoll: eine Zeile
+  hin, eine Zeile zurück (`toggle`, `start`, `stop`, `cancel`, `status`, `kick`,
+  `ping`). Test-Befehle: `rec` (startet nur im Leerlauf, Antwort `rec N`), `cancel N`
+  (bricht nur die eigene Aufnahme ab), `wav PFAD` (WAV statt Mikrofon, dann einfügen).
+  Die Entprellung (700 ms, gehaltene Taste = ein Druck) macht der Dienst.
+- Log: `journalctl --user -u plauder | grep plauder`, pro Diktat Zeiten:
+  `recording (N ms)`, `first audio`, `stopped ... saved after`, `text after ... pasted after`.
 - SQLite kommt vom System (`libsqlite3.so.0`, in den Runner gelinkt), nicht gebündelt.
   Tests darum mit `tool/build.sh test` (preloadet die Lib).
 
-### Auf diesem PC (KDE Plasma, Stand 2026-12-03)
+### dwl (seit 2026-12-05, Repo `~/git/dwl-rice`)
+
+- Super+R = `bind super+r spawn ~/.local/bin/plauder-toggle` in `dwlrc`. dwl wiederholt
+  gehaltene Bindings (repeat 25/600); der Dienst entprellt.
+- Kein Fensterregel nötig: die Pille ist eine Layer-Fläche, kein Client (nicht
+  gekachelt, nicht im Fokus-Stapel, auf jedem Tag sichtbar).
+- Tray: dwl-Leiste zeigt das Icon (IconPixmap), Menü als vicinae-Liste.
+- Autostart: dwl erreicht `graphical-session.target` nie. Darum
+  `exec systemctl --user start plauder.service` in `dwlrc`; sonst startet der Dienst
+  erst beim ersten Super+R (~1 s, die Aufnahme beginnt trotzdem).
+- Testen ohne den echten Bildschirm: `tool/dwl-test.sh` (headless dwl + eigene Instanz
+  mit eigenem Socket und Daten, ohne Tray und ohne ydotool, denn ydotool ginge über
+  uinput an die echte Sitzung). Anleitung im Kopf des Skripts.
+  Am Live-Dienst nur `rec`/`cancel N`/`wav`, nie blind `cancel`: am 2026-12-05 hat ein
+  Test-`cancel` ein laufendes Diktat des Users gelöscht.
+
+Fallen unter dwl/wlroots:
+- **wtype + GTK3:** wtype lädt eine eigene Tastaturbelegung. GTK3 findet danach keine
+  Tastenkürzel: Ctrl+V und Shift+Insert fügten in ein GtkEntry nichts ein, Buchstaben
+  kamen an. Darum zuerst `ydotool` (uinput = echte Tastatur), `wtype` nur ohne Daemon.
+- **Pille nach Remap leer:** GTK macht beim erneuten Zeigen eine neue `wl_surface`, mappt
+  aber die Kind-Widgets davor. Flutters Renderer hängt seine Subsurface nur bei map oder
+  size-allocate um und fand keine Fläche: die Pille blieb leer (das war auch die alte
+  KWin-Falle "Pille nur einmal sichtbar"). Fix in `my_application.cc`
+  (`map_layer_surface`): nach `gtk_widget_show` alle Widgets `queue_resize`.
+- **kdotool** gibt es nur unter KDE ("Unsupported KDE version"); vorher fiel dadurch
+  das Einfügen in Terminals auf Ctrl+V zurück (in Alacritty kein Einfügen).
+- **Ende der Aufnahme:** `parecord` verwirft bei SIGTERM seinen Puffer, ~120 ms fehlten
+  am Ende (auch mit dem `record`-Paket). Jetzt 90 ms Nachlauf vor dem Kill.
+- **Alter Hotkey (nc):** die Shellversion schickte bei einem Fehler von `nc` den Befehl
+  ein zweites Mal (Start + sofort Stopp). Der C-Client schickt nie doppelt.
+
+### KDE Plasma (bis 2026-12-05, Stand 2026-12-03)
 
 - Installieren/aktualisieren: `tool/install-linux.sh` (baut, kopiert nach `~/.local/opt/plauder`,
   User-Unit `plauder.service`, `plauder.desktop` für `plauder ui`).
