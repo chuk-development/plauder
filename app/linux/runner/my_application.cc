@@ -22,25 +22,37 @@ struct _MyApplication {
   char** dart_entrypoint_arguments;
   GtkWindow* window;
   gboolean overlay;
+  // The overlay is a wlr-layer-shell surface (wlroots compositors such as
+  // dwl, sway, Hyprland; GNOME has no layer shell). Else a plain window that
+  // Dart moves through KWin (kdotool) or that X11 places itself.
+  gboolean layer;
+  // Layer mode: map the surface only while the pill has something to show.
+  // Each map creates a new layer surface, and the compositor puts it on the
+  // monitor that has the focus.
+  gboolean remap;
   FlMethodChannel* window_channel;
   FlView* view;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
+// Empty input region: clicks always go through the pill.
+static void clear_input_region(GtkWidget* window) {
+  cairo_region_t* none = cairo_region_create();
+  gtk_widget_input_shape_combine_region(window, none);
+  cairo_region_destroy(none);
+}
+
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
   GtkWidget* window = gtk_widget_get_toplevel(GTK_WIDGET(view));
+  // Layer mode with remap: the pill maps on the first "show" from Dart.
+  if (self->overlay && self->layer && self->remap) return;
   gtk_widget_show(window);
-  if (self->overlay) {
-    // The overlay stays mapped for the whole session and only draws nothing
-    // when idle. Hiding and showing it again lost every frame after the
-    // first one: the pill was visible once after a restart, then never
-    // (2026-12-03). Empty input region: clicks always go through it.
-    cairo_region_t* none = cairo_region_create();
-    gtk_widget_input_shape_combine_region(window, none);
-    cairo_region_destroy(none);
-  }
+  // A plain overlay window stays mapped for the whole session and only
+  // draws nothing when idle. Under KWin, hide + show lost every frame after
+  // the first one (2026-12-03).
+  if (self->overlay) clear_input_region(window);
 }
 
 // No layer shell (X11, or a compositor without it): place the pill at the
@@ -57,44 +69,80 @@ static void place_overlay(MyApplication* self) {
                   area.y + area.height - kOverlayHeight - kOverlayBottomMargin);
 }
 
+// "show" for a plain window: returns the target top-left corner (bottom
+// centre of the monitor under x/y). Dart moves the window there through
+// KWin, since a Wayland client cannot place itself.
+static void show_plain(MyApplication* self, FlMethodCall* call) {
+  FlValue* args = fl_method_call_get_args(call);
+  GdkDisplay* display = gdk_display_get_default();
+  GdkMonitor* mon = nullptr;
+  if (args != nullptr && fl_value_get_type(args) == FL_VALUE_TYPE_MAP) {
+    FlValue* x = fl_value_lookup_string(args, "x");
+    FlValue* y = fl_value_lookup_string(args, "y");
+    if (x != nullptr && y != nullptr) {
+      mon = gdk_display_get_monitor_at_point(display, fl_value_get_int(x),
+                                             fl_value_get_int(y));
+    }
+  }
+  if (mon == nullptr) {
+    place_overlay(self);
+    fl_method_call_respond_success(call, nullptr, nullptr);
+    return;
+  }
+  GdkRectangle area;
+  gdk_monitor_get_workarea(mon, &area);
+  int tx = area.x + (area.width - kOverlayWidth) / 2;
+  int ty = area.y + area.height - kOverlayHeight - kOverlayBottomMargin;
+  gtk_window_move(self->window, tx, ty);  // X11; ignored on Wayland
+  g_autoptr(FlValue) res = fl_value_new_map();
+  fl_value_set_string_take(res, "x", fl_value_new_int(tx));
+  fl_value_set_string_take(res, "y", fl_value_new_int(ty));
+  fl_method_call_respond_success(call, res, nullptr);
+}
+
+static void queue_resize_all(GtkWidget* widget, gpointer) {
+  gtk_widget_queue_resize(widget);
+  if (GTK_IS_CONTAINER(widget)) {
+    gtk_container_forall(GTK_CONTAINER(widget), queue_resize_all, nullptr);
+  }
+}
+
+// GTK makes a new wl_surface each time the window is shown again, but it
+// maps the child widgets before that surface exists. Flutter's renderer
+// widget moves its subsurface to the new surface only on map or on a size
+// allocation, so after a remap it found no surface and the pill stayed
+// empty (also the old "pill only visible once" under KWin). A resize of
+// every widget makes it look again, now that the surface is there.
+static void map_layer_surface(GtkWidget* window) {
+  gtk_widget_show(window);
+  clear_input_region(window);
+  queue_resize_all(window, nullptr);
+}
+
 static void window_method_cb(FlMethodChannel* channel, FlMethodCall* call,
                              gpointer user_data) {
   MyApplication* self = MY_APPLICATION(user_data);
   const gchar* method = fl_method_call_get_name(call);
-  if (strcmp(method, "show") == 0) {
-    // Never gtk_widget_show/hide or re-create the surface here: after that
-    // Flutter's frames no longer reach the screen (2026-12-03). The pill is
-    // a plain window that only moves. Returns the target top-left corner
-    // (bottom centre of the monitor under x/y); Dart moves the window there
-    // through KWin (kdotool), since a Wayland client cannot place itself.
-    FlValue* args = fl_method_call_get_args(call);
-    GdkDisplay* display = gdk_display_get_default();
-    GdkMonitor* mon = nullptr;
-    if (args != nullptr && fl_value_get_type(args) == FL_VALUE_TYPE_MAP) {
-      FlValue* x = fl_value_lookup_string(args, "x");
-      FlValue* y = fl_value_lookup_string(args, "y");
-      if (x != nullptr && y != nullptr) {
-        mon = gdk_display_get_monitor_at_point(display, fl_value_get_int(x),
-                                               fl_value_get_int(y));
-      }
-    }
-    if (mon == nullptr) {
-      place_overlay(self);
-      fl_method_call_respond_success(call, nullptr, nullptr);
-      return;
-    }
-    GdkRectangle area;
-    gdk_monitor_get_workarea(mon, &area);
-    int tx = area.x + (area.width - kOverlayWidth) / 2;
-    int ty = area.y + area.height - kOverlayHeight - kOverlayBottomMargin;
-    gtk_window_move(self->window, tx, ty);  // X11; ignored on Wayland
-    g_autoptr(FlValue) res = fl_value_new_map();
-    fl_value_set_string_take(res, "x", fl_value_new_int(tx));
-    fl_value_set_string_take(res, "y", fl_value_new_int(ty));
+  GtkWidget* window = GTK_WIDGET(self->window);
+  if (strcmp(method, "mode") == 0) {
+    g_autoptr(FlValue) res =
+        fl_value_new_string(self->layer ? "layer" : "window");
     fl_method_call_respond_success(call, res, nullptr);
     return;
+  }
+  if (strcmp(method, "show") == 0) {
+    if (!self->layer) {
+      show_plain(self, call);
+      return;
+    }
+    // Layer surface. Also maps it again after the compositor closed it
+    // (its monitor went away).
+    if (!gtk_widget_get_mapped(window)) map_layer_surface(window);
   } else if (strcmp(method, "hide") == 0) {
-    // Nothing: Dart draws an empty, transparent frame.
+    // Plain window: nothing, Dart draws an empty, transparent frame.
+    if (self->layer && self->remap && gtk_widget_get_mapped(window)) {
+      gtk_widget_hide(window);
+    }
   } else {
     fl_method_call_respond_not_implemented(call, nullptr);
     return;
@@ -109,10 +157,30 @@ static gboolean has_arg(char** args, const char* want) {
   return FALSE;
 }
 
+// Layer shell by default where it exists, except under KWin: there the pill
+// is a plain window with KWin rules (a KWin layer surface cannot change
+// monitors without a remap, and Flutter drew nothing after that).
+// PLAUDER_LAYER_SHELL=1 or =0 overrides.
+static gboolean want_layer_shell() {
+#ifdef HAVE_LAYER_SHELL
+  const char* wl = getenv("WAYLAND_DISPLAY");
+  if (wl == nullptr || wl[0] == '\0') return FALSE;
+  const char* env = getenv("PLAUDER_LAYER_SHELL");
+  if (env != nullptr && env[0] != '\0') {
+    return env[0] == '1' && gtk_layer_is_supported();
+  }
+  const char* desk = getenv("XDG_CURRENT_DESKTOP");
+  if (desk != nullptr && strstr(desk, "KDE") != nullptr) return FALSE;
+  return gtk_layer_is_supported();
+#else
+  return FALSE;
+#endif
+}
+
 // The overlay must never take focus: the text goes into the window that has
-// it. On Wayland a layer-shell surface with no keyboard interactivity; on X11
+// it. On Wayland a layer-shell surface with no keyboard interactivity; else
 // a notification-type window that refuses focus.
-static void setup_overlay(GtkWindow* window) {
+static void setup_overlay(MyApplication* self, GtkWindow* window) {
   gtk_window_set_decorated(window, FALSE);
   gtk_window_set_resizable(window, FALSE);
   gtk_window_set_accept_focus(window, FALSE);
@@ -130,27 +198,21 @@ static void setup_overlay(GtkWindow* window) {
   if (visual != nullptr) gtk_widget_set_visual(GTK_WIDGET(window), visual);
   gtk_widget_set_app_paintable(GTK_WIDGET(window), TRUE);
 
+  self->layer = want_layer_shell();
 #ifdef HAVE_LAYER_SHELL
-  // Layer shell on every compositor that has it (dwl, sway, Hyprland, niri,
-  // river, ...): the compositor puts the pill bottom centre on the focused
-  // monitor, never tiles it, never gives it focus. A plain window there
-  // gets tiled like any other window.
-  // Not on KDE: a layer surface cannot change monitors without being
-  // re-created, and after that Flutter draws nothing; KWin moves a plain
-  // window to the monitor under the mouse instead (kdotool).
-  // PLAUDER_LAYER_SHELL=1 forces it on, =0 off.
-  const char* ls = getenv("PLAUDER_LAYER_SHELL");
-  const char* desk = getenv("XDG_CURRENT_DESKTOP");
-  gboolean kde = desk != nullptr && strstr(desk, "KDE") != nullptr;
-  gboolean want = ls != nullptr ? ls[0] == '1' : !kde;
-  if (want && gtk_layer_is_supported()) {
+  if (self->layer) {
+    const char* remap = getenv("PLAUDER_PILL_REMAP");
+    self->remap = remap == nullptr || remap[0] != '0';
     gtk_layer_init_for_window(window);
     gtk_layer_set_namespace(window, "plauder");
     gtk_layer_set_layer(window, GTK_LAYER_SHELL_LAYER_OVERLAY);
     gtk_layer_set_anchor(window, GTK_LAYER_SHELL_EDGE_BOTTOM, TRUE);
-    gtk_layer_set_margin(window, GTK_LAYER_SHELL_EDGE_BOTTOM, kOverlayBottomMargin);
+    gtk_layer_set_margin(window, GTK_LAYER_SHELL_EDGE_BOTTOM,
+                         kOverlayBottomMargin);
     gtk_layer_set_keyboard_mode(window, GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
     gtk_layer_set_exclusive_zone(window, -1);
+    // No monitor: the compositor picks the focused one on every map.
+    gtk_layer_set_monitor(window, nullptr);
   }
 #endif
 }
@@ -166,7 +228,7 @@ static void my_application_activate(GApplication* application) {
   // `plauder ui` = history and settings in a normal window.
   self->overlay = !has_arg(self->dart_entrypoint_arguments, "ui");
   if (self->overlay) {
-    setup_overlay(window);
+    setup_overlay(self, window);
   } else {
     gtk_window_set_default_size(window, 520, 760);
   }
