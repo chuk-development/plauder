@@ -27,3 +27,6 @@ __pycache__/
 # Session / agent artifacts
 session.txt
 .claude/
+
+# Scratch and test files of agents
+/_scratch/

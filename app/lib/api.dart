@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 
 import 'auth.dart';
 import 'config.dart';
@@ -46,8 +47,31 @@ String? _provider(String model) {
 }
 
 class ChukApi {
-  ChukApi({http.Client? client}) : _http = client ?? http.Client();
+  ChukApi({http.Client? client}) : _http = client ?? _keepAliveClient();
   final http.Client _http;
+
+  /// dart:io drops an idle connection after 15 s. A dictation is often
+  /// longer, so the upload after it paid for a new TLS handshake each time.
+  static http.Client _keepAliveClient() =>
+      IOClient(HttpClient()..idleTimeout = const Duration(minutes: 3));
+
+  DateTime _warmedAt = DateTime(0);
+
+  /// Called when a recording starts: refreshes the login token if it is
+  /// about to expire and opens the TLS connection, while the user speaks.
+  /// The upload after the stop then starts at once. Errors do not matter
+  /// here; the real request handles them.
+  Future<void> warmUp() async {
+    final now = DateTime.now();
+    if (now.difference(_warmedAt) < const Duration(seconds: 20)) return;
+    _warmedAt = now;
+    try {
+      await _token();
+      await _http
+          .get(Uri.parse('$apiBase/health'))
+          .timeout(const Duration(seconds: 5));
+    } catch (_) {}
+  }
 
   static const _timeout = Duration(seconds: 60);
 

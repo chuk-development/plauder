@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import 'package:record/record.dart';
 
 import 'db.dart';
+import 'platform/linux_capture.dart';
 import 'pipeline.dart';
 import 'settings.dart';
 
@@ -15,7 +16,9 @@ class Dictation {
   Dictation._();
   static final Dictation instance = Dictation._();
 
-  final _rec = AudioRecorder();
+  // Linux: own parecord + ffmpeg capture (starts faster, no pactl calls).
+  late final _rec = AudioRecorder();
+  final LinuxCapture? _linux = Platform.isLinux ? LinuxCapture() : null;
   final _state = StreamController<DictationState>.broadcast();
   DictationState _current = DictationState.idle;
   final _sw = Stopwatch();
@@ -23,19 +26,28 @@ class Dictation {
 
   DictationState get state => _current;
   Stream<DictationState> get states => _state.stream;
-  Stream<Amplitude> amplitude() =>
-      _rec.onAmplitudeChanged(const Duration(milliseconds: 80));
+  Stream<Amplitude> amplitude() {
+    final linux = _linux;
+    if (linux != null) {
+      return linux.levels.map((db) => Amplitude(current: db, max: db));
+    }
+    return _rec.onAmplitudeChanged(const Duration(milliseconds: 80));
+  }
+
+  /// Linux: ms from start() to the first audio chunk (for the log).
+  int? get firstAudioMs => _linux?.firstAudioMs;
 
   void _set(DictationState s) {
     _current = s;
     _state.add(s);
   }
 
-  Future<bool> hasPermission() => _rec.hasPermission();
+  Future<bool> hasPermission() async =>
+      _linux != null || await _rec.hasPermission();
 
   Future<void> start() async {
     if (_current == DictationState.recording) return;
-    if (!await _rec.hasPermission()) {
+    if (!await hasPermission()) {
       throw StateError('No microphone access');
     }
     final dir = await LocalDb.audioDir();
@@ -47,17 +59,22 @@ class Dictation {
       dir.path,
       'rec_${DateTime.now().millisecondsSinceEpoch}.${opus ? 'ogg' : 'flac'}',
     );
-    await _rec.start(
-      RecordConfig(
-        encoder: opus ? AudioEncoder.opus : AudioEncoder.flac,
-        sampleRate: 16000,
-        numChannels: 1,
-        bitRate: 24000,
-        autoGain: true,
-        noiseSuppress: true,
-      ),
-      path: _path!,
-    );
+    final linux = _linux;
+    if (linux != null) {
+      await linux.start(_path!, opus: opus);
+    } else {
+      await _rec.start(
+        RecordConfig(
+          encoder: opus ? AudioEncoder.opus : AudioEncoder.flac,
+          sampleRate: 16000,
+          numChannels: 1,
+          bitRate: 24000,
+          autoGain: true,
+          noiseSuppress: true,
+        ),
+        path: _path!,
+      );
+    }
     _sw
       ..reset()
       ..start();
@@ -68,7 +85,7 @@ class Dictation {
   /// to hold speech.
   Future<int?> stop() async {
     if (_current != DictationState.recording) return null;
-    final path = await _rec.stop() ?? _path;
+    final path = await _stopRecorder();
     _sw.stop();
     final ms = _sw.elapsedMilliseconds;
     if (path == null || ms < 400) {
@@ -83,12 +100,21 @@ class Dictation {
 
   Future<void> cancel() async {
     if (_current != DictationState.recording) return;
-    final path = await _rec.stop() ?? _path;
+    final path = await _stopRecorder();
     if (path != null) await _tryDelete(path);
     _set(DictationState.idle);
   }
 
   void done() => _set(DictationState.idle);
+
+  Future<String?> _stopRecorder() async {
+    final linux = _linux;
+    if (linux != null) {
+      await linux.stop();
+      return _path;
+    }
+    return await _rec.stop() ?? _path;
+  }
 
   Future<void> _tryDelete(String path) async {
     final f = File(path);

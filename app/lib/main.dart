@@ -56,7 +56,9 @@ Future<void> main(List<String> args) async {
   await LinuxHost().listen();
   LinuxHost.watchLateResults();
   runApp(const OverlayApp());
-  LinuxTray.instance.start().catchError((Object e) => plog('tray: $e'));
+  if (Platform.environment['PLAUDER_NO_TRAY'] != '1') {
+    LinuxTray.instance.start().catchError((Object e) => plog('tray: $e'));
+  }
   if (cmd == 'toggle' || cmd == 'start') {
     // No service was running: the key press still starts a recording.
     unawaited(LinuxHost.startRecording());

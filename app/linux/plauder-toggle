@@ -1,45 +1,30 @@
 #!/bin/sh
-# Global hotkey (Meta+R): start or stop a dictation in the running Plauder
-# service. Installed as ~/.local/bin/plauder-toggle by tool/install-linux.sh.
+# Fallback of the hotkey client when no C compiler is there; the normal one
+# is linux/toggle/plauder-toggle.c (tool/install-linux.sh builds it).
 #
-# `plauder toggle` works too, but boots a whole Flutter engine just to send
-# one word. This writes it straight to the service socket (~5 ms).
-#
-# Key autorepeat can fire the hotkey many times. A trigger less than
-# DEBOUNCE_MS after the previous one is ignored; each ignored trigger
-# refreshes the stamp, so a held key counts as one press (as sprecho-toggle).
-#
-# Service not running: start it, wait for the socket, then send. The service
-# also starts a recording on its own when it was launched by `toggle`, so the
-# first press after a crash is never lost.
-DEBOUNCE_MS=${PLAUDER_DEBOUNCE_MS:-700}
+# Sends one command (default: toggle) to the Plauder service and prints its
+# answer. The service ignores a toggle less than 700 ms after the previous
+# one (key autorepeat). Sends at most once: a command is never doubled.
 CMD=${1:-toggle}
 run="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-sock="$run/plauder.sock"
-stamp="$run/plauder-toggle.stamp"
+sock="${PLAUDER_SOCKET:-$run/plauder.sock}"
 
-now=$(date +%s%3N)
-last=$(cat "$stamp" 2>/dev/null || echo 0)
-echo "$now" > "$stamp"
-if [ $((now - last)) -lt "$DEBOUNCE_MS" ]; then
-    exit 0
+if [ ! -S "$sock" ]; then
+    systemctl --user start --no-block plauder.service
+    i=0
+    while [ ! -S "$sock" ] && [ $i -lt 320 ]; do
+        sleep 0.025
+        i=$((i + 1))
+    done
 fi
-
-send() {
-    printf '%s\n' "$CMD" | timeout 2 nc -N -U "$sock" 2>/dev/null
-}
-
-if [ -S "$sock" ] && send; then
-    exit 0
-fi
-
-systemctl --user start plauder.service
+# The socket file can exist a moment before the service listens on it.
 i=0
-while [ $i -lt 50 ]; do
-    if [ -S "$sock" ] && send; then
+while [ $i -lt 40 ]; do
+    if reply=$(printf '%s\n' "$CMD" | timeout 3 nc -U "$sock" 2>/dev/null) && [ -n "$reply" ]; then
+        [ -t 1 ] && echo "$reply"
         exit 0
     fi
-    sleep 0.1
+    sleep 0.05
     i=$((i + 1))
 done
 notify-send -a Plauder "Plauder" "Dienst startet nicht: journalctl --user -u plauder" 2>/dev/null

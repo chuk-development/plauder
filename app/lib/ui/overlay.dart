@@ -63,13 +63,13 @@ class _OverlayAppState extends State<OverlayApp> {
         _showAtCursor();
       case OverlayStatus.busy:
         _stopMeter();
-        _window.invokeMethod('show');
+        _window.invokeMethod('show').then((_) => _redraw());
       case OverlayStatus.saved:
       case OverlayStatus.copied:
       case OverlayStatus.sentLate:
       case OverlayStatus.error:
         _stopMeter();
-        _window.invokeMethod('show');
+        _window.invokeMethod('show').then((_) => _redraw());
         _hideTimer = Timer(const Duration(milliseconds: 1800), () {
           LinuxHost.status.value = OverlayStatus.hidden;
         });
@@ -79,9 +79,16 @@ class _OverlayAppState extends State<OverlayApp> {
     }
   }
 
-  /// Moves the pill to the monitor under the mouse. Wayland apps cannot see
-  /// the pointer outside their own windows, KWin can: `kdotool`.
+  /// Shows the pill. Layer shell (dwl, sway, ...): the compositor puts it
+  /// on the focused monitor. KWin: a plain window that follows the mouse;
+  /// Wayland apps cannot see the pointer outside their own windows, KWin
+  /// can (`kdotool`).
   Future<void> _showAtCursor() async {
+    if (await _mode != 'window') {
+      await _window.invokeMethod('show');
+      _redraw();
+      return;
+    }
     final pos = await LinuxHost.cursorPosition();
     final res = await _window.invokeMethod<Map<Object?, Object?>>(
       'show',
@@ -90,6 +97,20 @@ class _OverlayAppState extends State<OverlayApp> {
     final x = res?['x'], y = res?['y'];
     if (x is int && y is int) await LinuxHost.movePill(x, y);
   }
+
+  /// A freshly mapped layer surface needs a new frame; a static label
+  /// would not ask for one by itself.
+  void _redraw() {
+    if (!mounted) return;
+    setState(() {});
+    Future<void>.delayed(const Duration(milliseconds: 60), () {
+      if (mounted) setState(() {});
+    });
+  }
+
+  late final Future<String?> _mode = _window
+      .invokeMethod<String>('mode')
+      .catchError((Object _) => 'window');
 
   void _stopMeter() {
     _amp?.cancel();
