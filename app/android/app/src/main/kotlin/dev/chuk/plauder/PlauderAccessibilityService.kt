@@ -368,34 +368,57 @@ class PlauderAccessibilityService : AccessibilityService() {
 
     // --- writing into the field ---------------------------------------------
 
+    /**
+     * Writes the text into the field. Each way is checked afterwards: some
+     * apps report success but keep the field unchanged. When no way surely
+     * worked, the text goes to the clipboard, so a long press on the field
+     * can paste it.
+     */
     private fun insert(raw: String) {
-        if (Build.VERSION.SDK_INT >= 33 && insertViaInputMethod(raw)) return
+        if (Build.VERSION.SDK_INT >= 33) {
+            when (insertViaInputMethod(raw)) {
+                Inserted.YES -> return
+                // Sent, but the field cannot be read back. Do not send it a
+                // second time (double text), only put it on the clipboard.
+                Inserted.UNSURE -> return toClipboard(raw)
+                Inserted.NO -> {}
+            }
+        }
         val node = target?.let { if (it.refresh()) it else null }
             ?: findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         if (node != null && node.isEditable && insertViaSetText(node, raw)) return
-        // Last way: clipboard + paste. Text is also on the clipboard then.
+        toClipboard(raw)
+    }
+
+    private fun toClipboard(raw: String) {
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText("Plauder", raw))
-        if (node?.performAction(AccessibilityNodeInfo.ACTION_PASTE) != true) {
-            toast("Text is on the clipboard")
-        }
+        toast("Copied. Long press the field to paste.")
     }
+
+    private enum class Inserted { YES, NO, UNSURE }
 
     private fun spaced(before: CharSequence?, text: String): String {
         val prev = before?.lastOrNull() ?: return text
         return if (prev.isWhitespace() || text.firstOrNull()?.isWhitespace() == true) text else " $text"
     }
 
-    private fun insertViaInputMethod(raw: String): Boolean {
-        if (Build.VERSION.SDK_INT < 33) return false
-        val ic = inputMethod?.currentInputConnection ?: return false
+    private fun insertViaInputMethod(raw: String): Inserted {
+        if (Build.VERSION.SDK_INT < 33) return Inserted.NO
+        val ic = inputMethod?.currentInputConnection ?: return Inserted.NO
         val st = runCatching { ic.getSurroundingText(1, 0, 0) }.getOrNull()
         val before = st?.let {
             val end = it.selectionStart.coerceIn(0, it.text.length)
             it.text.subSequence(0, end)
         }
-        ic.commitText(spaced(before, raw), 1, null)
-        return true
+        val ins = spaced(before, raw)
+        // commitText gives no answer here (void), so only the read back tells.
+        if (runCatching { ic.commitText(ins, 1, null) }.isFailure) return Inserted.NO
+        val after = runCatching { ic.getSurroundingText(ins.length, 0, 0) }.getOrNull()
+            ?: return Inserted.UNSURE
+        val end = after.selectionStart.coerceIn(0, after.text.length)
+        return if (after.text.subSequence(0, end).toString().endsWith(ins)) Inserted.YES
+        else Inserted.UNSURE
     }
 
     private fun insertViaSetText(node: AccessibilityNodeInfo, raw: String): Boolean {
@@ -412,6 +435,8 @@ class PlauderAccessibilityService : AccessibilityService() {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, next)
         }
         if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return false
+        // Some apps say yes but ignore it (or reset the field). Read it back.
+        if (node.refresh() && node.text?.toString()?.contains(ins) != true) return false
         val cursor = minOf(s, e) + ins.length
         node.performAction(
             AccessibilityNodeInfo.ACTION_SET_SELECTION,
