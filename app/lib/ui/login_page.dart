@@ -53,10 +53,9 @@ class _LoginPageState extends State<LoginPage> {
                           color: const Color(0x222DD4BF),
                           borderRadius: BorderRadius.circular(9),
                         ),
-                        child: const Icon(
-                          Icons.mic_rounded,
-                          size: 20,
-                          color: Palette.accent,
+                        child: Padding(
+                          padding: const EdgeInsets.all(7),
+                          child: Image.asset('assets/logo_mark.png'),
                         ),
                       ),
                       const SizedBox(width: 12),

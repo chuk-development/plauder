@@ -422,7 +422,10 @@ class _Logo extends StatelessWidget {
           color: const Color(0x222DD4BF),
           borderRadius: BorderRadius.circular(7),
         ),
-        child: const Icon(Icons.mic_rounded, size: 16, color: Palette.accent),
+        child: Padding(
+          padding: const EdgeInsets.all(5),
+          child: Image.asset('assets/logo_mark.png'),
+        ),
       ),
       const SizedBox(width: 10),
       const Text(
