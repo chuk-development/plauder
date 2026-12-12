@@ -77,10 +77,3 @@ const languageChoices = {
 /// The language Whisper must use, or '' to let it detect.
 String whisperLanguage(String setting) =>
     setting.startsWith('auto') ? '' : setting;
-
-/// The language that the prompt hints at ('' = none).
-String hintLanguage(String setting) => setting.startsWith('auto:')
-    ? setting.substring(5)
-    : setting == 'auto'
-    ? ''
-    : setting;

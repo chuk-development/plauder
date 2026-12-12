@@ -24,6 +24,14 @@ Aufnahme (FLAC 16 kHz mono, verlustfrei)
 - Audio: FLAC ist verlustfrei (geprüft: dekodiertes PCM ist bit-identisch zum WAV)
   und halb so groß wie WAV, ~16 KB/s. Schalter "Sparsamer Upload" = Opus ~3 KB/s.
   Vergleich der Transkripte: `tool/audio-ab.sh clip.wav`.
+- **Whisper bekommt keinen Prompt (Falle, 2026-12-12).** Mit Prompt („Kurze Notiz
+  zum Projekt…“, aber auch mit neutralen Sätzen) ließ Groq-Whisper nach einer
+  Pause ganze Sätze weg, deterministisch bei temperature 0. Beispiel: 48,8 s Audio,
+  Text endete bei 36 s. Test mit 30 langen Takes: alter Prompt 3 mit fehlendem
+  Text, neutrale Prompts 1–2, ohne Prompt 0. Satzzeichen und Vokabular macht die
+  LLM-Stufe. Darum hat `auto:de` keinen Sprach-Hinweis mehr (nur Auto-Erkennung).
+  Fehlt Text: Audio (`audio/`) lokal mit faster-whisper gegenhören, Server-Log
+  (`docker logs chukchat-api-…` auf dps, UTC) zeigt `seconds=` und `text_chars=`.
 
 ## Linux
 

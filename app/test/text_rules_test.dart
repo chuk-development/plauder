@@ -28,15 +28,6 @@ void main() {
     expect(stripCreditHallucination('Vielen Dank.'), 'Vielen Dank.');
   });
 
-  test('whisper prompt is a sentence, not a list', () {
-    expect(buildWhisperPrompt('', ''), '');
-    expect(buildWhisperPrompt('', 'de'), startsWith('Kurze Notiz'));
-    expect(
-      buildWhisperPrompt('Claude, Playwright', 'de'),
-      contains('Wir arbeiten heute mit Claude, Playwright.'),
-    );
-  });
-
   test('vocabulary merges without duplicates and skips sentences', () {
     final v = mergeVocabulary('Claude, playwright', [
       Correction(1, 'Cloud', 'Claude'),

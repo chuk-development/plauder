@@ -220,7 +220,11 @@ class Pipeline {
         await api.transcribe(
           audio: file,
           model: s.whisperModel,
-          prompt: buildWhisperPrompt(vocab, hintLanguage(s.language)),
+          // No prompt. Any prompt (also a neutral one) made Groq's Whisper
+          // drop whole sentences after a pause, deterministic at
+          // temperature 0 (row 770: last 12 s gone). Without a prompt 0 of
+          // 30 long takes lost text. Punctuation and the vocabulary are the
+          // LLM stage's job.
           language: whisperLanguage(s.language),
         ),
       );
