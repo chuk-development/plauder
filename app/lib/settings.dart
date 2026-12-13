@@ -64,8 +64,9 @@ class Settings {
       ? _p.remove('system_prompt')
       : _p.set('system_prompt', v);
 
-  /// Keep audio of finished dictations (for A/B tests of prompts/models).
-  bool get keepAudio => _p.getBool('keep_audio') ?? false;
+  /// Keep audio of finished dictations ("Transcribe again", model tests).
+  /// On by default; only the newest [LocalDb.keptAudio] files stay.
+  bool get keepAudio => _p.getBool('keep_audio') ?? true;
   set keepAudio(bool v) => _p.set('keep_audio', v);
 
   /// Opus instead of FLAC: 5x smaller upload, but lossy.

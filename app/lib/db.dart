@@ -19,6 +19,7 @@ class Recording {
     this.audioPath,
     this.audioDurationMs,
     this.whisperOutput,
+    this.whisperModel,
     this.llmOutput,
     this.userCorrection,
     this.whisperMs,
@@ -34,6 +35,10 @@ class Recording {
   final String? audioPath;
   final int? audioDurationMs;
   final String? whisperOutput;
+
+  /// Transcription model of this row: set by "Transcribe again" before the
+  /// run, and by the pipeline after it. Null = the model in Settings.
+  final String? whisperModel;
   final String? llmOutput;
   final String? userCorrection;
   final int? whisperMs;
@@ -61,6 +66,7 @@ class Recording {
     audioPath: r['audio_path'] as String?,
     audioDurationMs: r['audio_duration_ms'] as int?,
     whisperOutput: r['whisper_output'] as String?,
+    whisperModel: r['whisper_model'] as String?,
     llmOutput: r['llm_output'] as String?,
     userCorrection: r['user_correction'] as String?,
     whisperMs: r['whisper_ms'] as int?,
@@ -126,7 +132,14 @@ class LocalDb {
     final db = await factory.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 1,
+        version: 2,
+        onUpgrade: (db, from, _) async {
+          if (from < 2) {
+            await db.execute(
+              'ALTER TABLE recordings ADD COLUMN whisper_model TEXT',
+            );
+          }
+        },
         onConfigure: (db) async {
           // Two Flutter engines (app + Android service) can open this file.
           await db.rawQuery('PRAGMA journal_mode=WAL');
@@ -141,6 +154,7 @@ class LocalDb {
               audio_path TEXT,
               audio_duration_ms INTEGER,
               whisper_output TEXT,
+              whisper_model TEXT,
               llm_output TEXT,
               user_correction TEXT,
               whisper_ms INTEGER,
@@ -232,6 +246,27 @@ class LocalDb {
     where: "id = ? AND status IN ('queued','transcribed')",
     whereArgs: [id],
   );
+
+  /// Audio files kept for "Transcribe again": the newest this many.
+  static const keptAudio = 200;
+
+  /// Deletes the audio of finished rows older than the newest [keptAudio].
+  /// Rows that still wait for the network keep theirs.
+  Future<void> pruneAudio() async {
+    final rows = await db.query(
+      'recordings',
+      columns: ['id', 'audio_path'],
+      where: "audio_path IS NOT NULL AND status IN ('done','failed')",
+      orderBy: 'id DESC',
+      offset: keptAudio,
+      limit: 1000,
+    );
+    for (final r in rows) {
+      final f = File(r['audio_path'] as String);
+      if (await f.exists()) await f.delete();
+      await update(r['id'] as int, {'audio_path': null});
+    }
+  }
 
   Future<void> delete(int id) async {
     final r = await get(id);

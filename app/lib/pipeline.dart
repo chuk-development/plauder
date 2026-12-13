@@ -117,6 +117,21 @@ class Pipeline {
     return c.future.whenComplete(sub.cancel);
   }
 
+  /// Runs a finished row again from its kept audio, with [model].
+  /// The old texts go; a user correction stays.
+  Future<void> retranscribe(int id, String model) async {
+    await db.update(id, {
+      'status': RecStatus.queued.name,
+      'whisper_output': null,
+      'whisper_model': model,
+      'llm_output': null,
+      'attempts': 0,
+      'last_error': null,
+    });
+    _changes.add(id);
+    await retry(id);
+  }
+
   Future<void> retry(int id) async {
     await db.retryNow(id);
     blocked.value = null;
@@ -215,11 +230,12 @@ class Pipeline {
       if (!await file.exists()) {
         throw ApiException(ApiFailure.fatal, 'Audio file is missing');
       }
+      final model = r.whisperModel ?? s.whisperModel;
       final sw = Stopwatch()..start();
       raw = stripCreditHallucination(
         await api.transcribe(
           audio: file,
-          model: s.whisperModel,
+          model: model,
           // No prompt. Any prompt (also a neutral one) made Groq's Whisper
           // drop whole sentences after a pause, deterministic at
           // temperature 0 (row 770: last 12 s gone). Without a prompt 0 of
@@ -231,6 +247,7 @@ class Pipeline {
       await db.update(r.id, {
         'status': RecStatus.transcribed.name,
         'whisper_output': raw,
+        'whisper_model': model,
         'whisper_ms': sw.elapsedMilliseconds,
         'last_error': null,
       });
@@ -269,6 +286,8 @@ class Pipeline {
       final f = File(r.audioPath!);
       if (await f.exists()) await f.delete();
       await db.update(r.id, {'audio_path': null});
+    } else if (s.keepAudio) {
+      await db.pruneAudio();
     }
   }
 }

@@ -40,7 +40,21 @@ const transcriptionModels = [
     'Whisper Large v3 Turbo',
     'Faster, cheaper, a little less accurate',
   ),
+  ModelChoice(
+    'cohere/transcribe-2',
+    'Cohere Transcribe 2',
+    'Fewer errors, best for German. No zero data retention',
+  ),
+  ModelChoice(
+    'cohere/transcribe-2-nano',
+    'Cohere Transcribe 2 Nano',
+    'Small and cheap. No zero data retention',
+  ),
 ];
+
+String modelLabel(String id) => transcriptionModels
+    .firstWhere((m) => m.id == id, orElse: () => ModelChoice(id, id, ''))
+    .label;
 
 const cleanupModels = [
   ModelChoice(

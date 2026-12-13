@@ -12,6 +12,7 @@ class FakeApi extends ChukApi {
   bool online = false;
   int transcribeCalls = 0;
   int cleanupCalls = 0;
+  final models = <String>[];
 
   @override
   Future<String> transcribe({
@@ -21,6 +22,7 @@ class FakeApi extends ChukApi {
     String language = '',
   }) async {
     transcribeCalls++;
+    models.add(model);
     if (!online) throw ApiException(failure, 'offline');
     return 'das meeting ist um fünf uhr nee um sieben';
   }
@@ -99,11 +101,36 @@ void main() {
       expect(r.whisperOutput, 'das meeting ist um fünf uhr nee um sieben');
       expect(
         File(path).existsSync(),
-        isFalse,
-        reason: 'audio is dropped once done',
+        isTrue,
+        reason: 'audio is kept by default, for "Transcribe again"',
       );
+      expect(r.whisperModel, Settings.instance.whisperModel);
     },
   );
+
+  test('transcribe again runs the kept audio with the chosen model', () async {
+    api.online = true;
+    final id = await pipe.enqueue(await clip(), 3000);
+    await settle();
+    expect((await LocalDb.instance.get(id))!.status, RecStatus.done);
+    await pipe.retranscribe(id, 'cohere/transcribe-2');
+    await settle();
+    final r = (await LocalDb.instance.get(id))!;
+    expect(r.status, RecStatus.done);
+    expect(r.whisperModel, 'cohere/transcribe-2');
+    expect(api.models.last, 'cohere/transcribe-2');
+    expect(r.text, 'Das Meeting ist um sieben Uhr.');
+  });
+
+  test('without keep audio the file goes once done', () async {
+    api.online = true;
+    Settings.instance.keepAudio = false;
+    final path = await clip();
+    await pipe.enqueue(path, 3000);
+    await settle();
+    expect(File(path).existsSync(), isFalse);
+    Settings.instance.keepAudio = true;
+  });
 
   test('no credits blocks the queue but keeps the row', () async {
     api.online = false;

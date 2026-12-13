@@ -180,7 +180,7 @@ class _SettingsTabState extends State<SettingsTab> {
           [
             _Row(
               title: 'Keep audio',
-              help: 'Needed to transcribe again and to compare models.',
+              help: 'Needed to transcribe again. Keeps the newest 200 recordings.',
               control: Switch(
                 value: s.keepAudio,
                 onChanged: (v) => setState(() => s.keepAudio = v),

@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../config.dart';
 import '../db.dart';
 import '../pipeline.dart';
 import 'diff.dart';
@@ -364,6 +365,8 @@ class _HistoryCardState extends State<HistoryCard> {
               _chip(Icons.schedule_rounded, '${secs}s'),
               if (r.whisperMs != null)
                 _chip(Icons.mic_none_rounded, '${r.whisperMs}ms'),
+              if (r.whisperModel != null)
+                _chip(Icons.graphic_eq_rounded, modelLabel(r.whisperModel!)),
               if (r.llmMs != null) _chip(Icons.bolt_rounded, '${r.llmMs}ms'),
               if (clean.isNotEmpty)
                 TextButton.icon(
@@ -382,7 +385,7 @@ class _HistoryCardState extends State<HistoryCard> {
           ),
           if (raw.isNotEmpty) ...[
             const SizedBox(height: 10),
-            const Text('WHISPER (RAW)', style: labelStyle),
+            const Text('TRANSCRIPT (RAW)', style: labelStyle),
             const SizedBox(height: 6),
             _box(
               SelectableText(
@@ -433,18 +436,25 @@ class _HistoryCardState extends State<HistoryCard> {
             runSpacing: 8,
             children: [
               if (hasAudio && !r.pending)
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    await LocalDb.instance.update(r.id, {
-                      'status': RecStatus.queued.name,
-                      'whisper_output': null,
-                      'llm_output': null,
-                      'attempts': 0,
-                    });
-                    await Pipeline.instance.retry(r.id);
-                  },
-                  icon: const Icon(Icons.refresh_rounded, size: 16),
-                  label: const Text('Transcribe again'),
+                MenuAnchor(
+                  menuChildren: [
+                    for (final m in transcriptionModels)
+                      MenuItemButton(
+                        onPressed: () =>
+                            Pipeline.instance.retranscribe(r.id, m.id),
+                        child: Text(
+                          m.id == r.whisperModel
+                              ? '${m.label}  (used)'
+                              : m.label,
+                          style: const TextStyle(fontSize: 13),
+                        ),
+                      ),
+                  ],
+                  builder: (context, menu, _) => OutlinedButton.icon(
+                    onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+                    icon: const Icon(Icons.refresh_rounded, size: 16),
+                    label: const Text('Transcribe again'),
+                  ),
                 ),
               if (r.pending || r.status == RecStatus.failed)
                 OutlinedButton.icon(
